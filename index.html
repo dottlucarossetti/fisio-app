@@ -330,9 +330,9 @@
   <div id="modal-root"></div>
   <div id="photo-editor-root"></div>
   <div id="report-root"></div>
-  <div id="sync-pill" class="fixed top-3 right-3 z-50 hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1C1C1E]/90 backdrop-blur-md text-white text-[11px] font-semibold shadow-lg">
-    <span class="w-2 h-2 rounded-full bg-teal-400 animate-pulse"></span>
-    <span>Sincronizzazione...</span>
+  <div id="sync-pill" onclick="handleSyncPillClick()" class="fixed bottom-20 left-3 lg:bottom-4 lg:left-4 z-40 hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1C1C1E]/92 backdrop-blur-md text-white text-[11px] font-semibold shadow-lg border border-white/10 pointer-events-none select-none transition-all">
+    <span id="sync-pill-dot" class="w-2 h-2 rounded-full bg-teal-400 animate-pulse shrink-0"></span>
+    <span id="sync-pill-text">Sync in background...</span>
   </div>
   <div id="toast" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-50 hidden max-w-[90vw] px-4 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-semibold shadow-xl text-center"></div>
 
@@ -342,6 +342,8 @@
     const STORAGE_ADMIN_SESSION_KEY = 'studio_rossetti_admin_sess_v52';
     const STORAGE_PAT_SESSION_KEY = 'studio_rossetti_pat_sess_v52';
     const STORAGE_SHIFT_DRAFT_KEY = 'studio_rossetti_shift_draft_v54';
+    const STORAGE_ADMIN_CACHE_KEY = 'studio_rossetti_admin_cache_v59';
+    const STORAGE_SYNC_QUEUE_KEY = 'studio_rossetti_sync_queue_v59';
     const STORAGE_A2HS_KEY = 'studio_rossetti_a2hs_v3';
     const STORAGE_GAS_KEY = 'studio_rossetti_gas_url_v5';
     const STORAGE_OS_KEY = 'studio_rossetti_onesignal_id_v5';
@@ -730,6 +732,7 @@
       if (m.startsWith('ADMIN_SESSION_EXPIRED:') && STATE.mode === 'admin') {
         setSyncing(-99);
         safeStorageRemove(STORAGE_ADMIN_SESSION_KEY);
+        clearAdminLocalData();
         STATE.adminPin = '';
         STATE.mode = 'admin_gate';
         closeModal();
@@ -997,17 +1000,59 @@
       // 2. Ingresso senza ?p= (icona Home o URL diretto): prima controlla sessione Studio, poi sessione Paziente
       const savedAdminSess = safeStorageGet(STORAGE_ADMIN_SESSION_KEY);
       if (savedAdminSess) {
+        const cachedSnap = loadAdminLocalCache();
+        restoreSyncQueue();
+        if (cachedSnap) {
+          // Avvio ISTANTANEO (0 ms) da cache locale mentre sincronizza in background!
+          STATE.adminPin = savedAdminSess;
+          applyBundle(cachedSnap);
+          oneSignalIdentify('therapist_admin');
+          STATE.mode = 'admin';
+          render();
+          if (SYNC_QUEUE.length > 0) {
+            processSyncQueue();
+          }
+          setSyncing(1);
+          gasRun()
+            .withSuccessHandler(res => {
+              setSyncing(-1);
+              STATE.adminPin = res.adminSessionToken || savedAdminSess;
+              if (SYNC_QUEUE.length === 0 && !SYNC_IN_FLIGHT) {
+                applyBundle(res);
+                saveAdminLocalCache();
+                safeReconcileRender();
+              }
+            })
+            .withFailureHandler(err => {
+              setSyncing(-1);
+              const raw = (err && err.rawMessage) || (err && err.message) || '';
+              if (raw.startsWith('ADMIN_SESSION_EXPIRED:')) {
+                safeStorageRemove(STORAGE_ADMIN_SESSION_KEY);
+                clearAdminLocalData();
+                STATE.adminPin = '';
+                STATE.mode = 'admin_gate';
+                render();
+                showToast(stripErrorPrefix(raw), true);
+              }
+            })
+            .apiAdminSessionResume(savedAdminSess);
+          return;
+        }
+
         renderLoading('Accesso allo studio...');
         gasRun()
           .withSuccessHandler(res => {
             STATE.adminPin = res.adminSessionToken || savedAdminSess;
             applyBundle(res);
+            saveAdminLocalCache();
             oneSignalIdentify('therapist_admin');
             STATE.mode = 'admin';
             render();
+            if (SYNC_QUEUE.length > 0) processSyncQueue();
           })
           .withFailureHandler(() => {
             safeStorageRemove(STORAGE_ADMIN_SESSION_KEY);
+            clearAdminLocalData();
             if (savedPat) {
               resumeSavedPatientSession(savedPat, false);
             } else {
@@ -1028,13 +1073,385 @@
       render();
     }
 
+    /* ===========================
+       MOTORE LOCAL-FIRST & CODA SYNC IN BACKGROUND (v5.9)
+       =========================== */
+
+    let SYNC_QUEUE = [];
+    let SYNC_IN_FLIGHT = false;
+    let SYNC_RETRY_TIMER = null;
+    let SYNC_DONE_FLASH_TIMER = null;
+    let SYNC_DEBOUNCE_TIMERS = {};
+    const TEMP_ID_MAP = {};
+
+    function canPersistAdminLocalData() {
+      return Boolean(safeStorageGet(STORAGE_ADMIN_SESSION_KEY));
+    }
+
+    function saveAdminLocalCache() {
+      if (STATE.mode !== 'admin' || !canPersistAdminLocalData()) return;
+      try {
+        const snapshot = {
+          savedAt: Date.now(),
+          webAppUrl: STATE.webAppUrl,
+          gasUrl: STATE.gasUrl,
+          config: STATE.config,
+          patients: STATE.patients,
+          percorsi: STATE.percorsi,
+          fasi: STATE.fasi,
+          schedules: STATE.schedules,
+          logs: STATE.logs,
+          benchmarkLogs: STATE.benchmarkLogs,
+          phaseTemplates: STATE.phaseTemplates,
+          exerciseLibrary: STATE.exerciseLibrary,
+          inboxMedia: STATE.inboxMedia
+        };
+        safeStorageSet(STORAGE_ADMIN_CACHE_KEY, JSON.stringify(snapshot));
+      } catch (e) {}
+    }
+
+    function loadAdminLocalCache() {
+      const raw = safeStorageGet(STORAGE_ADMIN_CACHE_KEY);
+      if (!raw) return null;
+      try {
+        const snap = JSON.parse(raw);
+        if (!snap || !snap.savedAt || (Date.now() - snap.savedAt) > 7 * 86400 * 1000) return null;
+        if (!Array.isArray(snap.patients)) return null;
+        return snap;
+      } catch (e) { return null; }
+    }
+
+    function clearAdminLocalData() {
+      SYNC_QUEUE = [];
+      SYNC_IN_FLIGHT = false;
+      if (SYNC_RETRY_TIMER) { clearTimeout(SYNC_RETRY_TIMER); SYNC_RETRY_TIMER = null; }
+      Object.keys(SYNC_DEBOUNCE_TIMERS).forEach(k => { clearTimeout(SYNC_DEBOUNCE_TIMERS[k]); delete SYNC_DEBOUNCE_TIMERS[k]; });
+      safeStorageRemove(STORAGE_ADMIN_CACHE_KEY);
+      safeStorageRemove(STORAGE_SYNC_QUEUE_KEY);
+      safeStorageRemove(STORAGE_SHIFT_DRAFT_KEY);
+      updateSyncPillUI();
+    }
+
+    function persistSyncQueue() {
+      if (!canPersistAdminLocalData()) return;
+      try {
+        const serializable = SYNC_QUEUE.map(j => ({
+          id: j.id,
+          label: j.label,
+          fn: j.fn,
+          args: j.args,
+          dedupeKey: j.dedupeKey || '',
+          meta: j.meta || null,
+          attempts: j.attempts || 0,
+          createdAt: j.createdAt || Date.now()
+        }));
+        if (serializable.length === 0) safeStorageRemove(STORAGE_SYNC_QUEUE_KEY);
+        else safeStorageSet(STORAGE_SYNC_QUEUE_KEY, JSON.stringify(serializable));
+      } catch (e) {}
+    }
+
+    function restoreSyncQueue() {
+      if (!canPersistAdminLocalData()) return;
+      const raw = safeStorageGet(STORAGE_SYNC_QUEUE_KEY);
+      if (!raw) return;
+      try {
+        const arr = JSON.parse(raw);
+        if (Array.isArray(arr) && arr.length) {
+          SYNC_QUEUE = arr.filter(j => j && j.fn && Array.isArray(j.args));
+        }
+      } catch (e) {}
+    }
+
+    function isUiBusyForReRender() {
+      const mr = document.getElementById('modal-root');
+      if (mr && mr.innerHTML.trim()) return true;
+      const pe = document.getElementById('photo-editor-root');
+      if (pe && pe.innerHTML.trim()) return true;
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return true;
+      return false;
+    }
+
+    function safeReconcileRender() {
+      if (isUiBusyForReRender()) {
+        STATE._deferredRender = true;
+        return;
+      }
+      STATE._deferredRender = false;
+      const y = window.scrollY;
+      render();
+      if (y > 0) window.scrollTo(0, y);
+    }
+
+    function flushDeferredRenderIfAny() {
+      if (!STATE._deferredRender) return;
+      if (isUiBusyForReRender()) return;
+      STATE._deferredRender = false;
+      const y = window.scrollY;
+      render();
+      if (y > 0) window.scrollTo(0, y);
+    }
+
+    function resolveTempIdsInValue(val) {
+      if (typeof val === 'string') {
+        return TEMP_ID_MAP[val] || val;
+      }
+      if (Array.isArray(val)) return val.map(resolveTempIdsInValue);
+      if (val && typeof val === 'object') {
+        const out = {};
+        Object.keys(val).forEach(k => { out[k] = resolveTempIdsInValue(val[k]); });
+        return out;
+      }
+      return val;
+    }
+
+    function remapTempIdInState(oldId, newId, kind) {
+      if (!oldId || !newId || oldId === newId) return;
+      TEMP_ID_MAP[oldId] = newId;
+      if (kind === 'patient') {
+        if (STATE.selectedPatientId === oldId) STATE.selectedPatientId = newId;
+        STATE.patients.forEach(p => { if (p.id === oldId) p.id = newId; });
+        STATE.percorsi.forEach(r => { if (r.patient_id === oldId) r.patient_id = newId; });
+        STATE.fasi.forEach(f => { if (f.patient_id === oldId) f.patient_id = newId; });
+        STATE.schedules.forEach(e => { if (e.patient_id === oldId) e.patient_id = newId; });
+      } else if (kind === 'percorso') {
+        if (STATE.selectedPercorsoId === oldId) STATE.selectedPercorsoId = newId;
+        STATE.percorsi.forEach(r => { if (r.id === oldId) r.id = newId; });
+        STATE.fasi.forEach(f => { if (f.percorso_id === oldId) f.percorso_id = newId; });
+        STATE.schedules.forEach(e => { if (e.percorso_id === oldId) e.percorso_id = newId; });
+      } else if (kind === 'fase') {
+        if (STATE.selectedFaseId === oldId) STATE.selectedFaseId = newId;
+        STATE.fasi.forEach(f => { if (f.id === oldId) f.id = newId; });
+        STATE.schedules.forEach(e => { if (e.fase_id === oldId) e.fase_id = newId; });
+        if (STATE.dirtyFasi[oldId]) {
+          STATE.dirtyFasi[newId] = true;
+          delete STATE.dirtyFasi[oldId];
+        }
+      } else if (kind === 'library') {
+        STATE.exerciseLibrary.forEach(it => { if (it.id === oldId) it.id = newId; });
+      }
+    }
+
+    function updateSyncPillUI(flashSaved) {
+      const pill = document.getElementById('sync-pill');
+      const dot = document.getElementById('sync-pill-dot');
+      const txt = document.getElementById('sync-pill-text');
+      if (!pill || !dot || !txt) return;
+
+      const qLen = SYNC_QUEUE.length;
+      const bgUp = getPendingBgUploadCount();
+      const total = STATE.syncCount + qLen + bgUp + (SYNC_IN_FLIGHT ? 1 : 0);
+      const hasRetryError = Boolean(STATE._syncLastError && qLen > 0 && !SYNC_IN_FLIGHT);
+
+      if (hasRetryError) {
+        if (SYNC_DONE_FLASH_TIMER) { clearTimeout(SYNC_DONE_FLASH_TIMER); SYNC_DONE_FLASH_TIMER = null; }
+        pill.className = 'fixed bottom-20 left-3 lg:bottom-4 lg:left-4 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-600 text-white text-[11px] font-bold shadow-lg border border-amber-400/40 pointer-events-auto cursor-pointer select-none active:scale-95 transition-all';
+        dot.className = 'w-2 h-2 rounded-full bg-white shrink-0';
+        txt.textContent = `${qLen} in locale · Tocca per riprovare`;
+        return;
+      }
+
+      if (total > 0) {
+        if (SYNC_DONE_FLASH_TIMER) { clearTimeout(SYNC_DONE_FLASH_TIMER); SYNC_DONE_FLASH_TIMER = null; }
+        const pendingCount = qLen + bgUp + (SYNC_IN_FLIGHT ? 1 : 0);
+        pill.className = 'fixed bottom-20 left-3 lg:bottom-4 lg:left-4 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1C1C1E]/90 backdrop-blur-md text-white text-[11px] font-semibold shadow-lg border border-white/10 pointer-events-none select-none transition-all';
+        dot.className = 'w-2 h-2 rounded-full bg-teal-400 animate-pulse shrink-0';
+        txt.textContent = pendingCount > 1 ? `Sync in background (${pendingCount})...` : 'Sync in background...';
+        return;
+      }
+
+      if (flashSaved) {
+        pill.className = 'fixed bottom-20 left-3 lg:bottom-4 lg:left-4 z-40 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-600/95 backdrop-blur-md text-white text-[11px] font-bold shadow-lg border border-emerald-400/30 pointer-events-none select-none transition-all';
+        dot.className = 'w-2 h-2 rounded-full bg-white shrink-0';
+        txt.textContent = 'Salvato su Cloud ✓';
+        if (SYNC_DONE_FLASH_TIMER) clearTimeout(SYNC_DONE_FLASH_TIMER);
+        SYNC_DONE_FLASH_TIMER = setTimeout(() => {
+          SYNC_DONE_FLASH_TIMER = null;
+          updateSyncPillUI(false);
+        }, 1800);
+        return;
+      }
+
+      pill.classList.add('hidden');
+      pill.classList.remove('flex');
+    }
+
+    function handleSyncPillClick() {
+      if (SYNC_QUEUE.length > 0 && !SYNC_IN_FLIGHT) {
+        STATE._syncLastError = '';
+        if (SYNC_RETRY_TIMER) { clearTimeout(SYNC_RETRY_TIMER); SYNC_RETRY_TIMER = null; }
+        processSyncQueue();
+      }
+    }
+
     function setSyncing(delta) {
       STATE.syncCount = Math.max(0, STATE.syncCount + delta);
-      const pill = document.getElementById('sync-pill');
-      if (!pill) return;
-      pill.classList.toggle('hidden', STATE.syncCount === 0);
-      pill.classList.toggle('flex', STATE.syncCount > 0);
+      updateSyncPillUI(false);
     }
+
+    function enqueueBgSync(job) {
+      const item = {
+        id: 'job_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        label: job.label || 'Salvataggio',
+        fn: job.fn,
+        args: Array.isArray(job.args) ? job.args : [],
+        dedupeKey: job.dedupeKey || '',
+        waitUploads: Boolean(job.waitUploads),
+        buildFreshArgs: typeof job.buildFreshArgs === 'function' ? job.buildFreshArgs : null,
+        meta: job.meta || null,
+        onSuccess: typeof job.onSuccess === 'function' ? job.onSuccess : null,
+        attempts: 0,
+        createdAt: Date.now()
+      };
+
+      if (item.dedupeKey) {
+        const idx = SYNC_QUEUE.findIndex(x => x.dedupeKey === item.dedupeKey);
+        if (idx >= 0) {
+          SYNC_QUEUE[idx] = item;
+        } else {
+          SYNC_QUEUE.push(item);
+        }
+      } else {
+        SYNC_QUEUE.push(item);
+      }
+
+      saveAdminLocalCache();
+      persistSyncQueue();
+      STATE._syncLastError = '';
+      updateSyncPillUI(false);
+
+      if (job.debounceMs && item.dedupeKey) {
+        if (SYNC_DEBOUNCE_TIMERS[item.dedupeKey]) clearTimeout(SYNC_DEBOUNCE_TIMERS[item.dedupeKey]);
+        SYNC_DEBOUNCE_TIMERS[item.dedupeKey] = setTimeout(() => {
+          delete SYNC_DEBOUNCE_TIMERS[item.dedupeKey];
+          processSyncQueue();
+        }, job.debounceMs);
+      } else {
+        processSyncQueue();
+      }
+    }
+
+    async function processSyncQueue() {
+      if (SYNC_IN_FLIGHT || !SYNC_QUEUE.length) return;
+      if (STATE.mode !== 'admin' || !STATE.adminPin) return;
+
+      // Se ci sono job ancora in debounce, attendi che scadano se sono in testa
+      const peek = SYNC_QUEUE[0];
+      if (peek.dedupeKey && SYNC_DEBOUNCE_TIMERS[peek.dedupeKey]) return;
+
+      SYNC_IN_FLIGHT = true;
+      STATE._syncLastError = '';
+      const job = SYNC_QUEUE.shift();
+      persistSyncQueue();
+      updateSyncPillUI(false);
+
+      try {
+        if (job.waitUploads && getPendingBgUploadCount() > 0) {
+          await waitAllPendingUploads();
+        }
+        let finalArgs = job.buildFreshArgs ? job.buildFreshArgs() : job.args;
+        if (!finalArgs) {
+          SYNC_IN_FLIGHT = false;
+          updateSyncPillUI(SYNC_QUEUE.length === 0);
+          processSyncQueue();
+          return;
+        }
+        finalArgs = resolveTempIdsInValue(finalArgs);
+        // Aggiorna sempre il token admin corrente come primo argomento se la funzione è admin
+        if (finalArgs.length > 0 && finalArgs[0] === '__ADMIN_CRED__') {
+          finalArgs[0] = STATE.adminPin;
+        } else if (finalArgs.length > 0 && typeof finalArgs[0] === 'string' && (finalArgs[0].startsWith('adm_') || finalArgs[0] === STATE.adminPin)) {
+          finalArgs[0] = STATE.adminPin;
+        }
+
+        invokeBackend(
+          job.fn,
+          finalArgs,
+          (res) => {
+            SYNC_IN_FLIGHT = false;
+
+            // Rimappatura ID temporanei -> ID reali restituiti dal server
+            if (job.meta && res) {
+              if (job.meta.tempPatientId && res.savedId) remapTempIdInState(job.meta.tempPatientId, res.savedId, 'patient');
+              if (job.meta.tempPercorsoId && res.savedPercorsoId) remapTempIdInState(job.meta.tempPercorsoId, res.savedPercorsoId, 'percorso');
+              if (job.meta.tempFaseId && res.savedFaseId) remapTempIdInState(job.meta.tempFaseId, res.savedFaseId, 'fase');
+              if (job.meta.tempLibId && res.item && res.item.id) remapTempIdInState(job.meta.tempLibId, res.item.id, 'library');
+            }
+
+            if (job.onSuccess) {
+              try { job.onSuccess(res); } catch (e) {}
+            }
+
+            // Se la coda ora è vuota, riconcilia silenziosamente il bundle finale senza interrompere l'utente!
+            const queueEmpty = SYNC_QUEUE.length === 0 && Object.keys(SYNC_DEBOUNCE_TIMERS).length === 0;
+            if (queueEmpty) {
+              const bundle = (res && res.bundle) ? res.bundle : (res && Array.isArray(res.patients) ? res : null);
+              if (bundle) {
+                applyBundle(bundle);
+                saveAdminLocalCache();
+                safeReconcileRender();
+              } else {
+                saveAdminLocalCache();
+              }
+              if (STATE._pendingQrPatientId) {
+                const qid = STATE._pendingQrPatientId;
+                STATE._pendingQrPatientId = null;
+                const realId = TEMP_ID_MAP[qid] || qid;
+                if (document.getElementById('qrWaitSpinner')) openQrModal(realId);
+              }
+              updateSyncPillUI(true);
+            } else {
+              saveAdminLocalCache();
+              updateSyncPillUI(false);
+              processSyncQueue();
+            }
+          },
+          (err) => {
+            SYNC_IN_FLIGHT = false;
+            const msg = (err && err.message) ? err.message : 'Errore connessione';
+            const isNetworkErr = /failed to fetch|network|timeout|http 5|http 429|connessione/i.test(msg) || !navigator.onLine;
+            job.attempts = (job.attempts || 0) + 1;
+
+            if (isNetworkErr && job.attempts <= 6) {
+              // Rimetti in testa alla coda per riprovare in background senza perdere i dati locali!
+              SYNC_QUEUE.unshift(job);
+              persistSyncQueue();
+              STATE._syncLastError = msg;
+              updateSyncPillUI(false);
+              if (SYNC_RETRY_TIMER) clearTimeout(SYNC_RETRY_TIMER);
+              SYNC_RETRY_TIMER = setTimeout(() => {
+                SYNC_RETRY_TIMER = null;
+                processSyncQueue();
+              }, Math.min(30000, 4000 * job.attempts));
+            } else {
+              persistSyncQueue();
+              showToast(`Errore sincronizzazione (${job.label}): ${msg}`, true);
+              updateSyncPillUI(false);
+              if (SYNC_QUEUE.length > 0) processSyncQueue();
+            }
+          }
+        );
+      } catch (err) {
+        SYNC_IN_FLIGHT = false;
+        showToast('Errore coda salvataggio: ' + (err && err.message ? err.message : 'riprova'), true);
+        updateSyncPillUI(false);
+        if (SYNC_QUEUE.length > 0) processSyncQueue();
+      }
+    }
+
+    window.addEventListener('online', () => {
+      if (STATE.mode === 'admin' && SYNC_QUEUE.length > 0) {
+        STATE._syncLastError = '';
+        processSyncQueue();
+      }
+    });
+
+    window.addEventListener('beforeunload', (e) => {
+      if (STATE.mode === 'admin' && (SYNC_QUEUE.length > 0 || SYNC_IN_FLIGHT || getPendingBgUploadCount() > 0)) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    });
 
     function esc(str) {
       return String(str == null ? '' : str)
@@ -2926,7 +3343,7 @@
             <div class="w-14 h-14 rounded-[18px] overflow-hidden shadow-md mb-5 border border-black/[0.06] bg-gradient-to-br from-[#0D9488] to-[#0F766E] text-white flex items-center justify-center font-extrabold text-lg">
               <img src="./icons/icon-192.png" alt="LR" class="w-full h-full object-cover" onerror="this.style.display='none'" />
             </div>
-            <div class="text-[11px] font-bold uppercase tracking-widest text-[#0D9488] mb-1">Studio 5.8</div>
+            <div class="text-[11px] font-bold uppercase tracking-widest text-[#0D9488] mb-1">Studio 5.9</div>
             <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1C1E] mb-1">${esc(STATE.studioName)}</h1>
             <p class="text-xs text-[#8E8E93] mb-6 leading-relaxed">Pazienti, percorsi clinici, fasi progressive ed esercizi domiciliari.</p>
             <input id="adminPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="PIN studio"
@@ -2953,7 +3370,7 @@
           STATE.adminPin = sessToken;
           if (remember && sessToken.startsWith('adm_')) safeStorageSet(STORAGE_ADMIN_SESSION_KEY, sessToken);
           else safeStorageRemove(STORAGE_ADMIN_SESSION_KEY);
-          applyBundle(res); oneSignalIdentify('therapist_admin'); STATE.mode = 'admin'; render();
+          applyBundle(res); oneSignalIdentify('therapist_admin'); STATE.mode = 'admin'; saveAdminLocalCache(); render();
         })
         .withFailureHandler(err => { STATE.mode = 'admin_gate'; render(); showToast(err.message, true); })
         .apiAdminLogin(pin);
@@ -2961,7 +3378,7 @@
 
     function refreshStudio(silent) {
       setSyncing(1);
-      const onOk = (res) => { setSyncing(-1); applyBundle(res); render(); if (!silent) showToast('Dati aggiornati'); };
+      const onOk = (res) => { setSyncing(-1); if (SYNC_QUEUE.length === 0 && !SYNC_IN_FLIGHT) { applyBundle(res); saveAdminLocalCache(); safeReconcileRender(); } if (!silent) showToast('Dati aggiornati'); };
       const onErr = (err) => { setSyncing(-1); if (!silent) showToast(err.message, true); };
       if (String(STATE.adminPin || '').startsWith('adm_')) {
         gasRun().withSuccessHandler(onOk).withFailureHandler(onErr).apiAdminSessionResume(STATE.adminPin);
@@ -2977,6 +3394,7 @@
       }
       oneSignalLogout();
       safeStorageRemove(STORAGE_ADMIN_SESSION_KEY);
+      clearAdminLocalData();
       STATE.adminPin = ''; STATE.mode = 'admin_gate'; closeModal(); render();
     }
 
@@ -3284,7 +3702,7 @@
       document.getElementById('app').innerHTML = `
         <header class="sticky top-0 z-30 glass border-b border-black/[0.08] px-4 lg:px-6 pt-safe pb-3 flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Studio 5.8 · ${esc(formatTodayHeaderDate())}</div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Studio 5.9 · ${esc(formatTodayHeaderDate())}</div>
             <h1 class="text-[17px] lg:text-[18px] font-extrabold tracking-tight text-[#1C1C1E] truncate">${esc(STATE.studioName)}</h1>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -4417,11 +4835,12 @@
       STATE.activeTab = 'studio';
       render();
       showToast(`${p ? p.nome : 'Paziente'} in sala`);
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(() => { setSyncing(-1); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiOpenTurnPatients(STATE.adminPin, [patientId]);
+      enqueueBgSync({
+        label: 'Apri paziente in sala',
+        fn: 'apiOpenTurnPatients',
+        args: ['__ADMIN_CRED__', [patientId]],
+        dedupeKey: 'openTurn:' + patientId
+      });
     }
 
     function openStartTurnModal(resetSelection) {
@@ -4511,11 +4930,11 @@
       closeModal();
       render();
       showToast(ids.length === 1 ? 'Paziente in sala ✓' : `${ids.length} pazienti in sala ✓`);
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(() => { setSyncing(-1); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiOpenTurnPatients(STATE.adminPin, ids);
+      enqueueBgSync({
+        label: 'Apri turno',
+        fn: 'apiOpenTurnPatients',
+        args: ['__ADMIN_CRED__', ids]
+      });
     }
 
     function openPatientFolderModal(patientId, percorsoId) {
@@ -5062,51 +5481,85 @@
       renderEditorMediaList();
     }
 
-    async function saveLibraryItemEditor(itemId) {
+    function saveLibraryItemEditor(itemId) {
       const titolo = (document.getElementById('libEdTitolo')?.value || '').trim();
       if (!titolo) return showToast('Inserisci il nome esercizio', true);
-      if (getPendingBgUploadCount() > 0) {
-        showToast('Attendo fine upload foto...');
-        await waitAllPendingUploads();
-      }
-      const mediaArr = (STATE.editorMedia || []).filter(m => m && m.url && !isUploadingMediaUrl(m.url));
-      const payload = {
-        id: itemId || null,
+      const isNew = !itemId;
+      const localId = itemId || ('tmp_lib_' + Math.random().toString(36).slice(2, 8));
+      const mediaSnap = (STATE.editorMedia || []).filter(m => m && m.url).map(m => ({ url: m.url, type: m.type, label: m.label || '' }));
+      const distVal = document.getElementById('libEdDist').value;
+      const modeVal = document.getElementById('libEdMode').value;
+      const critVal = document.getElementById('libEdCrit').value.trim();
+      const cueVal = document.getElementById('libEdCue').value.trim();
+
+      const localObj = {
+        id: localId,
         titolo: titolo,
-        distretto: document.getElementById('libEdDist').value,
-        modalita: document.getElementById('libEdMode').value,
-        criterio_stop: document.getElementById('libEdCrit').value.trim(),
-        cue: document.getElementById('libEdCue').value.trim(),
-        media: mediaArr,
-        video_url: mediaArr[0] ? mediaArr[0].url : '',
-        video_type: mediaArr[0] ? mediaArr[0].type : 'none'
+        distretto: distVal,
+        modalita: modeVal,
+        criterio_stop: critVal,
+        durata_sec: 0, serie: 1, recupero_sec: 30, bilaterale: false,
+        cue: cueVal,
+        media: mediaSnap,
+        video_url: mediaSnap[0] ? mediaSnap[0].url : '',
+        video_type: mediaSnap[0] ? mediaSnap[0].type : 'none',
+        created_at: new Date().toISOString()
       };
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(res => {
-          setSyncing(-1);
+
+      const idx = STATE.exerciseLibrary.findIndex(x => x.id === localId);
+      if (idx >= 0) STATE.exerciseLibrary[idx] = Object.assign({}, STATE.exerciseLibrary[idx], localObj);
+      else STATE.exerciseLibrary.push(localObj);
+      STATE.exerciseLibrary.sort((a, b) => a.titolo.localeCompare(b.titolo));
+
+      showToast('Salvato in Libreria ✓');
+      renderLibraryPickerSheet();
+      updateDesktopContextPanelInPlace();
+
+      enqueueBgSync({
+        label: 'Libreria: ' + titolo,
+        fn: 'apiSaveLibraryExercise',
+        dedupeKey: 'lib:' + localId,
+        waitUploads: true,
+        meta: isNew ? { tempLibId: localId } : null,
+        buildFreshArgs: () => {
+          const fresh = STATE.exerciseLibrary.find(x => x.id === (TEMP_ID_MAP[localId] || localId)) || localObj;
+          const cleanMedia = (fresh.media || []).filter(m => m && m.url && !isUploadingMediaUrl(m.url));
+          const realId = isNew ? null : (TEMP_ID_MAP[itemId] || itemId);
+          return ['__ADMIN_CRED__', {
+            id: realId,
+            titolo: fresh.titolo,
+            distretto: fresh.distretto,
+            modalita: fresh.modalita,
+            criterio_stop: fresh.criterio_stop,
+            cue: fresh.cue,
+            media: cleanMedia,
+            video_url: cleanMedia[0] ? cleanMedia[0].url : '',
+            video_type: cleanMedia[0] ? cleanMedia[0].type : 'none'
+          }];
+        },
+        onSuccess: (res) => {
           if (res && res.item) {
-            const idx = STATE.exerciseLibrary.findIndex(x => x.id === res.item.id);
-            if (idx >= 0) STATE.exerciseLibrary[idx] = res.item;
+            const i2 = STATE.exerciseLibrary.findIndex(x => x.id === res.item.id || x.id === localId);
+            if (i2 >= 0) STATE.exerciseLibrary[i2] = res.item;
             else STATE.exerciseLibrary.push(res.item);
             STATE.exerciseLibrary.sort((a, b) => a.titolo.localeCompare(b.titolo));
+            updateDesktopContextPanelInPlace();
           }
-          showToast('Salvato in Libreria ✓');
-          renderLibraryPickerSheet();
-        })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiSaveLibraryExercise(STATE.adminPin, payload);
+        }
+      });
     }
 
     function deleteLibraryItem(itemId) {
       if (!confirm('Eliminare questo esercizio dalla libreria dello studio?')) return;
       STATE.exerciseLibrary = STATE.exerciseLibrary.filter(x => x.id !== itemId);
       renderLibraryPickerSheet();
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(() => { setSyncing(-1); showToast('Rimosso dalla libreria'); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiDeleteLibraryExercise(STATE.adminPin, itemId);
+      updateDesktopContextPanelInPlace();
+      showToast('Rimosso dalla libreria');
+      enqueueBgSync({
+        label: 'Elimina da libreria',
+        fn: 'apiDeleteLibraryExercise',
+        args: ['__ADMIN_CRED__', itemId]
+      });
     }
 
     /* ===========================
@@ -5291,17 +5744,22 @@
       syncFaseDirectBackground(faseId, updated);
     }
 
-    async function syncFaseDirectBackground(faseId, updatedList) {
-      await waitAllPendingUploads();
-      const freshList = getFaseExercises(faseId);
-      const faseObj = STATE.fasi.find(f => f.id === faseId);
-      if (!faseObj) return;
-      const payload = (freshList.length ? freshList : updatedList).map((ex, i) => cleanExercisePayload(ex, faseObj, i + 1));
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
-        .withFailureHandler(err => { setSyncing(-1); showToast('Errore salvataggio: ' + err.message, true); })
-        .apiSaveSchedule(STATE.adminPin, faseId, payload);
+    function syncFaseDirectBackground(faseId, updatedList) {
+      enqueueBgSync({
+        label: 'Scheda esercizi',
+        fn: 'apiSaveSchedule',
+        dedupeKey: 'schedule:' + faseId,
+        debounceMs: 750,
+        waitUploads: true,
+        buildFreshArgs: () => {
+          const realFaseId = TEMP_ID_MAP[faseId] || faseId;
+          const faseObj = STATE.fasi.find(f => f.id === realFaseId);
+          if (!faseObj) return null;
+          const freshList = getFaseExercises(realFaseId);
+          const payload = (freshList.length ? freshList : updatedList).map((ex, i) => cleanExercisePayload(ex, faseObj, i + 1));
+          return ['__ADMIN_CRED__', realFaseId, payload];
+        }
+      });
     }
 
     function openCloseTurnModal() {
@@ -5348,127 +5806,124 @@
         </div>`);
     }
 
-    async function executeCloseTurnBatch() {
+    function executeCloseTurnBatch() {
       const boxes = Array.from(document.querySelectorAll('input[name="closeTurnPat"]:checked'));
       const closeIds = boxes.map(b => b.value);
       const sendPush = Boolean(document.getElementById('closeTurnSendPush')?.checked);
-      const btn = document.getElementById('confirmCloseTurnBtn');
-      if (!closeIds.length && getAllDirtyFaseIds().length === 0) return closeModal();
-
-      if (btn) { btn.disabled = true; btn.textContent = getPendingBgUploadCount() > 0 ? 'Attendo foto...' : 'Salvataggio turno...'; }
-      await waitAllPendingUploads();
-
       const allDirtyFasi = getAllDirtyFaseIds();
-      const faseUpdates = allDirtyFasi.map(fid => {
-        const f = STATE.fasi.find(x => x.id === fid);
-        if (!f) return null;
-        return {
-          faseId: fid,
-          exercises: getFaseExercises(fid).map((ex, i) => cleanExercisePayload(ex, f, i + 1))
-        };
-      }).filter(Boolean);
+      if (!closeIds.length && allDirtyFasi.length === 0) return closeModal();
 
       const dirtyPatSet = new Set(allDirtyFasi.map(fid => {
         const f = STATE.fasi.find(x => x.id === fid);
         return f ? f.patient_id : '';
       }).filter(Boolean));
       const notifyIds = sendPush ? Array.from(dirtyPatSet) : [];
-      const newLibItems = (STATE.pendingLibraryAdds || []).slice();
+      const newLibItemsSnap = (STATE.pendingLibraryAdds || []).slice();
+      const closeSet = new Set(closeIds);
 
-      if (btn) btn.textContent = 'Salvataggio su Google...';
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(res => {
-          setSyncing(-1);
-          STATE.dirtyFasi = {};
-          STATE.pendingLibraryAdds = [];
-          clearShiftUiStateForPatients(closeIds);
-          if (Object.keys(STATE.shiftCheckedEx || {}).length === 0 && Object.keys(STATE.shiftExStatus || {}).length === 0) {
-            safeStorageRemove(STORAGE_SHIFT_DRAFT_KEY);
+      // 1. Applica SUBITO in locale (0 ms di attesa!)
+      STATE.patients.forEach(p => {
+        if (closeSet.has(p.id) && p.stato === 'in_studio') {
+          p.stato = 'attivo';
+          p.attivo_in_studio = false;
+        }
+      });
+      STATE.dirtyFasi = {};
+      STATE.pendingLibraryAdds = [];
+      clearShiftUiStateForPatients(closeIds);
+      if (Object.keys(STATE.shiftCheckedEx || {}).length === 0 && Object.keys(STATE.shiftExStatus || {}).length === 0) {
+        safeStorageRemove(STORAGE_SHIFT_DRAFT_KEY);
+      }
+      const nextRoom = STATE.patients.find(p => p.stato === 'in_studio') || null;
+      STATE.selectedPatientId = nextRoom ? nextRoom.id : null;
+      STATE.selectedPercorsoId = null;
+      STATE.selectedFaseId = null;
+      if (nextRoom) ensureSelectionsForPatient(nextRoom.id);
+
+      closeModal();
+      render();
+      showToast('Turno chiuso · salvataggio in background ✓');
+
+      // 2. Sincronizza su Google in background (aspettando eventuali foto ancora in upload)
+      enqueueBgSync({
+        label: 'Chiusura turno',
+        fn: 'apiCloseTurnBatch',
+        waitUploads: true,
+        buildFreshArgs: () => {
+          const faseUpdates = allDirtyFasi.map(fid => {
+            const realFid = TEMP_ID_MAP[fid] || fid;
+            const f = STATE.fasi.find(x => x.id === realFid);
+            if (!f) return null;
+            return {
+              faseId: realFid,
+              exercises: getFaseExercises(realFid).map((ex, i) => cleanExercisePayload(ex, f, i + 1))
+            };
+          }).filter(Boolean);
+          return ['__ADMIN_CRED__', {
+            closePatientIds: closeIds,
+            faseUpdates: faseUpdates,
+            notifyPatientIds: notifyIds,
+            newLibraryItems: newLibItemsSnap,
+            returnBundle: true
+          }];
+        },
+        onSuccess: (res) => {
+          if (res && res.pushedCount > 0) {
+            showToast(`Push inviata a ${res.pushedCount} pazient${res.pushedCount === 1 ? 'e' : 'i'} ✓`);
           }
-          if (res && res.bundle) {
-            STATE.selectedPatientId = null;
-            STATE.selectedPercorsoId = null;
-            STATE.selectedFaseId = null;
-            applyBundle(res.bundle);
-            // Se la sala ora è vuota, lascia selectedPatientId null così mostra subito "Sala pronta -> Apri turno"
-            if (STATE.patients.filter(p => p.stato === 'in_studio').length === 0) {
-              STATE.selectedPatientId = null;
-            }
-          }
-          closeModal();
-          render();
-          const pushTxt = (res && res.pushedCount > 0) ? ` · ${res.pushedCount} push inviat${res.pushedCount === 1 ? 'a' : 'e'}` : '';
-          showToast(`Turno chiuso e salvato ✓${pushTxt}`);
-        })
-        .withFailureHandler(err => {
-          setSyncing(-1);
-          if (btn) { btn.disabled = false; btn.textContent = 'Salva e chiudi ✓'; }
-          showToast('Errore salvataggio turno: ' + err.message, true);
-        })
-        .apiCloseTurnBatch(STATE.adminPin, {
-          closePatientIds: closeIds,
-          faseUpdates: faseUpdates,
-          notifyPatientIds: notifyIds,
-          newLibraryItems: newLibItems,
-          returnBundle: true
-        });
+        }
+      });
     }
 
-    async function syncAndCloseSinglePatient(patientId, closeToAttivo, onDoneCallback) {
-      await waitAllPendingUploads();
+    function syncAndCloseSinglePatient(patientId, closeToAttivo, onDoneCallback) {
       const dirtyFasi = getDirtyFasiForPatient(patientId);
-      const faseUpdates = dirtyFasi.map(fid => {
-        const f = STATE.fasi.find(x => x.id === fid);
-        return f ? { faseId: fid, exercises: getFaseExercises(fid).map((ex, i) => cleanExercisePayload(ex, f, i + 1)) } : null;
-      }).filter(Boolean);
-
-      if (!closeToAttivo && !faseUpdates.length) {
+      if (!closeToAttivo && !dirtyFasi.length) {
         if (onDoneCallback) onDoneCallback();
         return;
       }
 
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(res => {
-          setSyncing(-1);
-          clearShiftDraftForFasi(dirtyFasi);
-          if (closeToAttivo) {
-            clearShiftUiStateForPatients([patientId]);
-            const p = STATE.patients.find(x => x.id === patientId);
-            if (p) { p.stato = 'attivo'; p.attivo_in_studio = false; }
-            if (STATE.selectedPatientId === patientId) {
-              const nextRoom = STATE.patients.find(x => x.stato === 'in_studio');
-              STATE.selectedPatientId = nextRoom ? nextRoom.id : null;
-              if (nextRoom) ensureSelectionsForPatient(nextRoom.id);
-            }
-          }
+      clearShiftDraftForFasi(dirtyFasi);
+      if (closeToAttivo) {
+        clearShiftUiStateForPatients([patientId]);
+        const p = STATE.patients.find(x => x.id === patientId);
+        if (p) { p.stato = 'attivo'; p.attivo_in_studio = false; }
+        if (STATE.selectedPatientId === patientId) {
+          const nextRoom = STATE.patients.find(x => x.stato === 'in_studio');
+          STATE.selectedPatientId = nextRoom ? nextRoom.id : null;
+          if (nextRoom) ensureSelectionsForPatient(nextRoom.id);
+        }
+      }
+      render();
+      if (closeToAttivo) showToast('Paziente chiuso · salvataggio in background ✓');
+      else showToast('Sincronizzazione bozza in background...');
+
+      enqueueBgSync({
+        label: closeToAttivo ? 'Chiudi paziente' : 'Salva bozza',
+        fn: 'apiCloseTurnBatch',
+        waitUploads: true,
+        buildFreshArgs: () => {
+          const faseUpdates = dirtyFasi.map(fid => {
+            const realFid = TEMP_ID_MAP[fid] || fid;
+            const f = STATE.fasi.find(x => x.id === realFid);
+            return f ? { faseId: realFid, exercises: getFaseExercises(realFid).map((ex, i) => cleanExercisePayload(ex, f, i + 1)) } : null;
+          }).filter(Boolean);
+          return ['__ADMIN_CRED__', {
+            closePatientIds: closeToAttivo ? [patientId] : [],
+            faseUpdates: faseUpdates,
+            notifyPatientIds: (closeToAttivo && faseUpdates.length > 0) ? [patientId] : [],
+            newLibraryItems: [],
+            returnBundle: false
+          }];
+        },
+        onSuccess: (res) => {
           if (res && res.savedByFase) {
             Object.keys(res.savedByFase).forEach(fid => {
               STATE.schedules = STATE.schedules.filter(e => e.fase_id !== fid).concat(res.savedByFase[fid]);
             });
           }
-          render();
-          if (closeToAttivo) {
-            const pushNote = res && res.pushedCount > 0 ? ' · Push inviata' : '';
-            showToast(`Scheda salvata e paziente chiuso ✓${pushNote}`);
-          } else if (faseUpdates.length) {
-            showToast('Bozza sincronizzata ✓');
-          }
-          if (onDoneCallback) onDoneCallback();
-        })
-        .withFailureHandler(err => {
-          setSyncing(-1);
-          showToast('Errore sincronizzazione: ' + err.message, true);
-          if (onDoneCallback) onDoneCallback();
-        })
-        .apiCloseTurnBatch(STATE.adminPin, {
-          closePatientIds: closeToAttivo ? [patientId] : [],
-          faseUpdates: faseUpdates,
-          notifyPatientIds: (closeToAttivo && faseUpdates.length > 0) ? [patientId] : [],
-          newLibraryItems: [],
-          returnBundle: false
-        });
+        }
+      });
+      if (onDoneCallback) onDoneCallback();
     }
 
     /* ===========================
@@ -5477,41 +5932,58 @@
 
     function updatePhaseFrequency(faseId, freqId) {
       const f = STATE.fasi.find(x => x.id === faseId);
-      const oldFreq = f ? f.frequenza : 'giorni_alterni';
       if (f) f.frequenza = freqId;
       render();
       showToast(`Cadenza: ${getFreqMeta(freqId).label}`);
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
-        .withFailureHandler(err => { setSyncing(-1); if (f) f.frequenza = oldFreq; render(); showToast(err.message, true); })
-        .apiUpdatePhase(STATE.adminPin, faseId, { frequenza: freqId });
+      enqueueBgSync({
+        label: 'Cadenza fase',
+        fn: 'apiUpdatePhase',
+        args: ['__ADMIN_CRED__', faseId, { frequenza: freqId }],
+        dedupeKey: 'phaseFreq:' + faseId
+      });
     }
 
     function activatePhase(faseId) {
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); STATE.selectedFaseId = faseId; render(); showToast('Fase attivata ✓'); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiActivatePhase(STATE.adminPin, faseId);
+      const target = STATE.fasi.find(x => x.id === faseId);
+      if (target) {
+        const nowIso = new Date().toISOString();
+        STATE.fasi.forEach(f => {
+          if (f.percorso_id === target.percorso_id) {
+            if (f.id === faseId) { f.stato = 'attiva'; f.closed_at = ''; }
+            else if (f.stato === 'attiva') { f.stato = 'completata'; f.closed_at = nowIso; }
+          }
+        });
+        STATE.selectedFaseId = faseId;
+      }
+      render();
+      showToast('Fase attivata ✓');
+      enqueueBgSync({
+        label: 'Attiva fase',
+        fn: 'apiActivatePhase',
+        args: ['__ADMIN_CRED__', faseId],
+        dedupeKey: 'activatePhase:' + faseId
+      });
     }
 
     function togglePercorsoStatus(percorsoId, newStatus) {
       if (newStatus === 'concluso' && !confirm('Segnare questo percorso come concluso? (Rimarrà nello storico del paziente e potrai riattivarlo in qualsiasi momento.)')) return;
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => {
-          setSyncing(-1); applyBundle(bundle); render();
-          showToast(newStatus === 'concluso' ? 'Percorso concluso ✓' : 'Percorso riattivato ✓');
-        })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiUpdatePercorsoStatus(STATE.adminPin, percorsoId, newStatus, undefined, null);
+      const prc = STATE.percorsi.find(r => r.id === percorsoId);
+      if (prc) {
+        prc.stato = newStatus === 'concluso' ? 'concluso' : 'attivo';
+        prc.closed_at = prc.stato === 'concluso' ? new Date().toISOString() : '';
+      }
+      render();
+      showToast(newStatus === 'concluso' ? 'Percorso concluso ✓' : 'Percorso riattivato ✓');
+      enqueueBgSync({
+        label: 'Stato percorso',
+        fn: 'apiUpdatePercorsoStatus',
+        args: ['__ADMIN_CRED__', percorsoId, newStatus, undefined, null],
+        dedupeKey: 'prcStatus:' + percorsoId
+      });
     }
 
     function changePatientStatus(patientId, newStatus, blockAccessOption) {
       const p = STATE.patients.find(x => x.id === patientId);
-      const oldStatus = p ? p.stato : 'attivo';
-      const oldBlocked = p ? Boolean(p.accesso_bloccato) : false;
       if (p) {
         p.stato = newStatus;
         p.attivo_in_studio = newStatus === 'in_studio';
@@ -5526,15 +5998,12 @@
       const msg = newStatus === 'in_studio' ? 'Spostato In studio'
         : (newStatus === 'non_attivo' ? (blockAccessOption ? 'Archiviato e accesso bloccato ✓' : 'Archiviato') : 'Spostato in Attivi');
       showToast(msg);
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
-        .withFailureHandler(err => {
-          setSyncing(-1);
-          if (p) { p.stato = oldStatus; p.attivo_in_studio = oldStatus === 'in_studio'; p.accesso_bloccato = oldBlocked; }
-          render(); showToast(err.message, true);
-        })
-        .apiUpdatePatientStatus(STATE.adminPin, patientId, newStatus, blockAccessOption === undefined ? null : Boolean(blockAccessOption));
+      enqueueBgSync({
+        label: 'Stato paziente',
+        fn: 'apiUpdatePatientStatus',
+        args: ['__ADMIN_CRED__', patientId, newStatus, blockAccessOption === undefined ? null : Boolean(blockAccessOption)],
+        dedupeKey: 'patStatus:' + patientId
+      });
     }
 
     function openArchivePatientModal(patientId) {
@@ -5558,20 +6027,16 @@
 
     function setPatientAccessBlock(patientId, blocked, reopenQr) {
       const p = STATE.patients.find(x => x.id === patientId);
-      const prev = p ? Boolean(p.accesso_bloccato) : false;
       if (p) p.accesso_bloccato = Boolean(blocked);
       render();
+      if (reopenQr) openQrModal(patientId);
       showToast(blocked ? 'Accesso app bloccato ✓' : 'Accesso app riattivato ✓');
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => {
-          setSyncing(-1); applyBundle(bundle); render();
-          if (reopenQr) openQrModal(patientId);
-        })
-        .withFailureHandler(err => {
-          setSyncing(-1); if (p) p.accesso_bloccato = prev; render(); showToast(err.message, true);
-        })
-        .apiSetPatientAccessBlock(STATE.adminPin, patientId, Boolean(blocked));
+      enqueueBgSync({
+        label: 'Blocco accesso',
+        fn: 'apiSetPatientAccessBlock',
+        args: ['__ADMIN_CRED__', patientId, Boolean(blocked)],
+        dedupeKey: 'patBlk:' + patientId
+      });
     }
 
     function openResetPinModal(patientId, reopenTarget) {
@@ -5667,11 +6132,13 @@
     function togglePatientFlag(patientId, field, value) {
       const p = STATE.patients.find(x => x.id === patientId);
       if (p) p[field] = Boolean(value);
-      render(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
-        .withFailureHandler(err => { setSyncing(-1); if (p) p[field] = !Boolean(value); render(); showToast(err.message, true); })
-        .apiTogglePatientFlag(STATE.adminPin, patientId, field, value);
+      render();
+      enqueueBgSync({
+        label: 'Opzione paziente',
+        fn: 'apiTogglePatientFlag',
+        args: ['__ADMIN_CRED__', patientId, field, value],
+        dedupeKey: 'patFlag:' + patientId + ':' + field
+      });
     }
 
     function moveExercise(faseId, exId, delta) {
@@ -5924,31 +6391,72 @@
         if (setPatientStatusAfter) payload.set_patient_status = setPatientStatusAfter;
       }
 
-      closeModal(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(res => {
-          setSyncing(-1); applyBundle(res.bundle);
-          STATE.selectedPatientId = patientId;
-          if (res.savedPercorsoId) STATE.selectedPercorsoId = res.savedPercorsoId;
-          if (res.savedFaseId) STATE.selectedFaseId = res.savedFaseId;
-          if (setPatientStatusAfter === 'in_studio') STATE.activeTab = 'studio';
-          render();
-          showToast(percorsoId ? 'Percorso aggiornato ✓' : 'Nuovo percorso aperto ✓');
-        })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiSavePercorso(STATE.adminPin, patientId, payload);
+      const nowIso = new Date().toISOString();
+      let metaIds = null;
+      if (percorsoId) {
+        const cur = STATE.percorsi.find(r => r.id === percorsoId);
+        if (cur) {
+          cur.titolo = payload.titolo;
+          cur.obiettivo_clinico = payload.obiettivo_clinico;
+          cur.piano_b = payload.piano_b;
+          cur.note_cliniche = payload.note_cliniche;
+          cur.stato = payload.stato;
+        }
+      } else {
+        const tmpPrcId = 'tmp_prc_' + Math.random().toString(36).slice(2, 8);
+        const tmpFasId = 'tmp_fas_' + Math.random().toString(36).slice(2, 8);
+        metaIds = { tempPercorsoId: tmpPrcId, tempFaseId: tmpFasId };
+        if (payload.close_other_active) {
+          STATE.percorsi.forEach(r => { if (r.patient_id === patientId && r.stato === 'attivo') { r.stato = 'concluso'; r.closed_at = nowIso; } });
+          STATE.fasi.forEach(f => { if (f.patient_id === patientId && f.stato === 'attiva') { f.stato = 'completata'; f.closed_at = nowIso; } });
+        }
+        if (setPatientStatusAfter) {
+          const patObj = STATE.patients.find(x => x.id === patientId);
+          if (patObj) { patObj.stato = setPatientStatusAfter; patObj.attivo_in_studio = setPatientStatusAfter === 'in_studio'; }
+        }
+        STATE.percorsi.unshift({
+          id: tmpPrcId, patient_id: patientId, titolo: payload.titolo,
+          obiettivo_clinico: payload.obiettivo_clinico, piano_b: payload.piano_b,
+          benchmarks: [], stato: 'attivo', created_at: nowIso, closed_at: '', note_cliniche: payload.note_cliniche
+        });
+        STATE.fasi.push({
+          id: tmpFasId, patient_id: patientId, percorso_id: tmpPrcId,
+          numero: 1, titolo: payload.first_fase_titolo || 'Controllo sintomi e mobilità',
+          frequenza: payload.first_frequenza || 'giorni_alterni', obiettivo_settimanale: 4,
+          stato: 'attiva', created_at: nowIso, closed_at: '', note_chiusura: ''
+        });
+        STATE.selectedPatientId = patientId;
+        STATE.selectedPercorsoId = tmpPrcId;
+        STATE.selectedFaseId = tmpFasId;
+        if (setPatientStatusAfter === 'in_studio') STATE.activeTab = 'studio';
+      }
+
+      closeModal();
+      render();
+      showToast(percorsoId ? 'Percorso aggiornato ✓' : 'Nuovo percorso aperto ✓');
+
+      enqueueBgSync({
+        label: 'Salva percorso',
+        fn: 'apiSavePercorso',
+        args: ['__ADMIN_CRED__', patientId, payload],
+        meta: metaIds
+      });
     }
 
     function deletePercorso(percorsoId) {
       if (!confirm('Eliminare definitivamente questo percorso e tutte le sue fasi ed esercizi? (In alternativa puoi segnarlo come Concluso.)')) return;
-      closeModal(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => {
-          setSyncing(-1); STATE.selectedPercorsoId = null; STATE.selectedFaseId = null;
-          applyBundle(bundle); render(); showToast('Percorso eliminato');
-        })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiDeletePercorso(STATE.adminPin, percorsoId);
+      STATE.percorsi = STATE.percorsi.filter(r => r.id !== percorsoId);
+      STATE.fasi = STATE.fasi.filter(f => f.percorso_id !== percorsoId);
+      STATE.schedules = STATE.schedules.filter(e => e.percorso_id !== percorsoId);
+      if (STATE.selectedPercorsoId === percorsoId) { STATE.selectedPercorsoId = null; STATE.selectedFaseId = null; }
+      closeModal();
+      render();
+      showToast('Percorso eliminato');
+      enqueueBgSync({
+        label: 'Elimina percorso',
+        fn: 'apiDeletePercorso',
+        args: ['__ADMIN_CRED__', percorsoId]
+      });
     }
 
     function selectPresetNewPhase(idx) {
@@ -6026,15 +6534,46 @@
         copy_active_exercises: modeVal === 'copy',
         template_id: modeVal.startsWith('tpl:') ? modeVal.slice(4) : ''
       };
-      closeModal(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(res => {
-          setSyncing(-1); applyBundle(res.bundle);
-          if (res.savedFaseId) STATE.selectedFaseId = res.savedFaseId;
-          render(); showToast(`Fase ${payload.numero} attiva ✓`);
-        })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiCreateNextPhase(STATE.adminPin, percorsoId, payload);
+      const prcObj = STATE.percorsi.find(r => r.id === percorsoId);
+      const nowIso = new Date().toISOString();
+      const tmpFasId = 'tmp_fas_' + Math.random().toString(36).slice(2, 8);
+      if (prcObj) {
+        const prevAct = STATE.fasi.find(f => f.percorso_id === percorsoId && f.stato === 'attiva') || null;
+        STATE.fasi.forEach(f => {
+          if (f.percorso_id === percorsoId && f.stato === 'attiva') {
+            f.stato = 'completata'; f.closed_at = nowIso;
+            if (payload.note_chiusura_prev) f.note_chiusura = payload.note_chiusura_prev;
+          }
+        });
+        const newFaseObj = {
+          id: tmpFasId, patient_id: prcObj.patient_id, percorso_id: percorsoId,
+          numero: payload.numero, titolo: payload.titolo, frequenza: payload.frequenza,
+          obiettivo_settimanale: 4, stato: 'attiva', created_at: nowIso, closed_at: '', note_chiusura: ''
+        };
+        STATE.fasi.push(newFaseObj);
+        if (payload.template_id) {
+          const tpl = (STATE.phaseTemplates || []).find(t => t.id === payload.template_id);
+          if (tpl && Array.isArray(tpl.exercises)) {
+            tpl.exercises.forEach((ex, i) => {
+              STATE.schedules.push(cleanExercisePayload(Object.assign({}, ex, { id: 'tmp_' + Math.random().toString(36).slice(2, 8), completato: false }), newFaseObj, i + 1));
+            });
+          }
+        } else if (payload.copy_active_exercises && prevAct) {
+          getFaseExercises(prevAct.id).filter(e => !e.completato).forEach((ex, i) => {
+            STATE.schedules.push(cleanExercisePayload(Object.assign({}, ex, { id: 'tmp_' + Math.random().toString(36).slice(2, 8), completato: false, richiedi_videocheck: false, videocheck_url: '', videocheck_feedback: '' }), newFaseObj, i + 1));
+          });
+        }
+        STATE.selectedFaseId = tmpFasId;
+      }
+      closeModal();
+      render();
+      showToast(`Fase ${payload.numero} attiva ✓`);
+      enqueueBgSync({
+        label: `Nuova Fase ${payload.numero}`,
+        fn: 'apiCreateNextPhase',
+        args: ['__ADMIN_CRED__', percorsoId, payload],
+        meta: { tempFaseId: tmpFasId }
+      });
     }
 
     function openEditPhaseModal(faseId) {
@@ -6073,20 +6612,37 @@
         frequenza: document.getElementById('efFreq').value,
         note_chiusura: document.getElementById('efNote').value.trim()
       };
-      closeModal(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); showToast('Fase aggiornata ✓'); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiUpdatePhase(STATE.adminPin, faseId, payload);
+      const fObj = STATE.fasi.find(x => x.id === faseId);
+      if (fObj) {
+        fObj.numero = payload.numero;
+        fObj.titolo = payload.titolo;
+        fObj.frequenza = payload.frequenza;
+        fObj.note_chiusura = payload.note_chiusura;
+      }
+      closeModal();
+      render();
+      showToast('Fase aggiornata ✓');
+      enqueueBgSync({
+        label: 'Modifica fase',
+        fn: 'apiUpdatePhase',
+        args: ['__ADMIN_CRED__', faseId, payload],
+        dedupeKey: 'editPhase:' + faseId
+      });
     }
 
     function deletePhase(faseId) {
       if (!confirm('Eliminare questa fase e tutti i suoi esercizi?')) return;
-      closeModal(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); STATE.selectedFaseId = null; applyBundle(bundle); render(); showToast('Fase eliminata'); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiDeletePhase(STATE.adminPin, faseId);
+      STATE.fasi = STATE.fasi.filter(f => f.id !== faseId);
+      STATE.schedules = STATE.schedules.filter(e => e.fase_id !== faseId);
+      if (STATE.selectedFaseId === faseId) STATE.selectedFaseId = null;
+      closeModal();
+      render();
+      showToast('Fase eliminata');
+      enqueueBgSync({
+        label: 'Elimina fase',
+        fn: 'apiDeletePhase',
+        args: ['__ADMIN_CRED__', faseId]
+      });
     }
 
     /* ===========================
@@ -6347,6 +6903,7 @@
       if (typeof VC_REC !== 'undefined' && VC_REC.recording) resetVcRecorderState(false);
       revokeEditorPreview();
       document.getElementById('modal-root').innerHTML = '';
+      flushDeferredRenderIfAny();
     }
 
     function openSheet(title, innerHtml, footerHtml) {
@@ -6415,11 +6972,13 @@
       if (n2) list.push({ id: document.getElementById('bmId2').value || ('bm_2_' + Date.now().toString(36).slice(-4)), nome: n2, unita: document.getElementById('bmUnit2').value });
       const prc = STATE.percorsi.find(x => x.id === percorsoId);
       if (prc) prc.benchmarks = list;
-      closeModal(); render(); showToast('Benchmark salvati'); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiSaveBenchmarks(STATE.adminPin, percorsoId, list);
+      closeModal(); render(); showToast('Benchmark salvati ✓');
+      enqueueBgSync({
+        label: 'Benchmark',
+        fn: 'apiSaveBenchmarks',
+        args: ['__ADMIN_CRED__', percorsoId, list],
+        dedupeKey: 'bm:' + percorsoId
+      });
     }
 
     function openLogBenchmarkModal(patientId, percorsoId, bmId, isAdmin) {
@@ -6467,15 +7026,25 @@
       if (!isFinite(val) || inp.value === '') return showToast('Inserisci un numero', true);
       if (!isAdmin && STATE.previewReturnToAdmin) { closeModal(); showToast('Modalità prova: misura simulata'); return; }
 
-      closeModal(); setSyncing(1);
+      closeModal();
       if (isAdmin) {
         const bm = (STATE.percorsi.find(x => x.id === percorsoId)?.benchmarks || []).find(b => b.id === bmId);
-        if (!bm) { setSyncing(-1); return; }
-        gasRun()
-          .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); showToast('Misura registrata!'); })
-          .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-          .apiAddBenchmarkLogAdmin(STATE.adminPin, patientId, percorsoId, { benchmark_id: bm.id, benchmark_nome: bm.nome, unita: bm.unita, valore: val, sintomi: sym });
+        if (!bm) return;
+        const bmPayload = { benchmark_id: bm.id, benchmark_nome: bm.nome, unita: bm.unita, valore: val, sintomi: sym };
+        STATE.benchmarkLogs.unshift(Object.assign({
+          id: 'tmp_bml_' + Math.random().toString(36).slice(2, 8),
+          patient_id: patientId, percorso_id: percorsoId,
+          date_iso: new Date().toISOString(), source: 'studio'
+        }, bmPayload));
+        render();
+        showToast('Misura registrata ✓');
+        enqueueBgSync({
+          label: 'Misura benchmark',
+          fn: 'apiAddBenchmarkLogAdmin',
+          args: ['__ADMIN_CRED__', patientId, percorsoId, bmPayload]
+        });
       } else {
+        setSyncing(1);
         gasRun()
           .withSuccessHandler(updated => { setSyncing(-1); STATE.patientData = updated; render(); showToast('Progresso aggiornato!'); })
           .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
@@ -6882,11 +7451,13 @@
           if (finalAudioUrl !== undefined) ex.videocheck_audio_url = finalAudioUrl;
         }
         resetVcRecorderState(false);
-        closeModal(); render(); showToast('Feedback inviato ✓'); setSyncing(1);
-        gasRun()
-          .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
-          .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-          .apiReviewVideoCheck(STATE.adminPin, exId, fb, again, finalAudioUrl);
+        closeModal(); render(); showToast('Feedback inviato ✓');
+        enqueueBgSync({
+          label: 'Feedback Video-Check',
+          fn: 'apiReviewVideoCheck',
+          args: ['__ADMIN_CRED__', exId, fb, again, finalAudioUrl],
+          dedupeKey: 'vc:' + exId
+        });
       };
 
       if (VC_REC.blob) {
@@ -6958,25 +7529,35 @@
     function applyPhaseTemplate(faseId, templateId, replaceCurrent) {
       const existingCount = getFaseExercises(faseId).filter(e => !e.completato).length;
       if (replaceCurrent && existingCount > 0 && !confirm('Sostituire gli esercizi attualmente presenti in questa fase con quelli del template?')) return;
-      closeModal(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => {
-          setSyncing(-1); applyBundle(bundle); render();
-          showToast(replaceCurrent ? 'Pacchetto template applicato ✓' : 'Esercizi del template aggiunti ✓');
-        })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiApplyPhaseTemplate(STATE.adminPin, faseId, templateId, Boolean(replaceCurrent));
+      const faseObj = STATE.fasi.find(f => f.id === faseId);
+      const tpl = (STATE.phaseTemplates || []).find(t => t.id === templateId);
+      if (faseObj && tpl) {
+        const cloned = (tpl.exercises || []).map((ex, i) => cleanExercisePayload(Object.assign({}, ex, { id: 'tmp_' + Math.random().toString(36).slice(2, 8), completato: false }), faseObj, i + 1));
+        const base = replaceCurrent ? [] : getFaseExercises(faseId);
+        const merged = base.concat(cloned).map((e, i) => Object.assign({}, e, { ordine: i + 1 }));
+        STATE.schedules = STATE.schedules.filter(e => e.fase_id !== faseId).concat(merged);
+        if (replaceCurrent && tpl.frequenza) faseObj.frequenza = tpl.frequenza;
+      }
+      closeModal();
+      render();
+      showToast(replaceCurrent ? 'Pacchetto template applicato ✓' : 'Esercizi del template aggiunti ✓');
+      enqueueBgSync({
+        label: 'Applica template',
+        fn: 'apiApplyPhaseTemplate',
+        args: ['__ADMIN_CRED__', faseId, templateId, Boolean(replaceCurrent)]
+      });
     }
 
     function deletePhaseTemplate(templateId, faseId) {
       if (!confirm('Eliminare questo template dalla libreria dello studio?')) return;
       STATE.phaseTemplates = STATE.phaseTemplates.filter(t => t.id !== templateId);
       openPhaseTemplatesModal(faseId);
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); showToast('Template eliminato'); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiDeletePhaseTemplate(STATE.adminPin, templateId);
+      showToast('Template eliminato');
+      enqueueBgSync({
+        label: 'Elimina template',
+        fn: 'apiDeletePhaseTemplate',
+        args: ['__ADMIN_CRED__', templateId]
+      });
     }
 
     function openSavePhaseTemplateModal(faseId) {
@@ -7023,11 +7604,21 @@
         frequenza: f ? f.frequenza : 'giorni_alterni',
         source_fase_id: faseId
       };
-      closeModal(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); showToast('Template salvato in libreria ✓'); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiSavePhaseTemplate(STATE.adminPin, payload);
+      STATE.phaseTemplates.push({
+        id: 'tmp_tpl_' + Math.random().toString(36).slice(2, 8),
+        titolo: payload.titolo, categoria: payload.categoria,
+        descrizione: payload.descrizione, frequenza: payload.frequenza,
+        exercises: getFaseExercises(faseId).filter(e => !e.completato),
+        created_at: new Date().toISOString()
+      });
+      closeModal();
+      render();
+      showToast('Template salvato ✓');
+      enqueueBgSync({
+        label: 'Salva template',
+        fn: 'apiSavePhaseTemplate',
+        args: ['__ADMIN_CRED__', payload]
+      });
     }
 
     /* ===========================
@@ -7338,19 +7929,33 @@
         privacy_retention_text: document.getElementById('cfgRetention') ? document.getElementById('cfgRetention').value : '',
         new_admin_pin: document.getElementById('cfgPin').value
       };
-      closeModal(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => {
-          setSyncing(-1);
+      if (payload.studio_name) {
+        STATE.studioName = payload.studio_name.trim();
+        STATE.config.studio_name = STATE.studioName;
+      }
+      STATE.config.therapist_whatsapp = payload.therapist_whatsapp;
+      STATE.config.pwa_url = payload.pwa_url;
+      STATE.config.onesignal_app_id = payload.onesignal_app_id;
+      STATE.config.studio_address = payload.studio_address;
+      STATE.config.studio_email = payload.studio_email;
+      STATE.config.studio_piva = payload.studio_piva;
+      STATE.config.privacy_retention_text = payload.privacy_retention_text;
+      closeModal();
+      render();
+      showToast('Impostazioni salvate ✓');
+      enqueueBgSync({
+        label: 'Impostazioni Studio',
+        fn: 'apiSaveConfig',
+        args: ['__ADMIN_CRED__', payload],
+        dedupeKey: 'config',
+        onSuccess: () => {
           if (payload.new_admin_pin && /^\d{4,8}$/.test(payload.new_admin_pin.trim())) {
             if (!String(STATE.adminPin || '').startsWith('adm_')) {
               STATE.adminPin = payload.new_admin_pin.trim();
             }
           }
-          applyBundle(bundle); render(); showToast('Impostazioni salvate ✓');
-        })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiSaveConfig(STATE.adminPin, payload);
+        }
+      });
     }
 
     function openPatientModal(patientId) {
@@ -7464,33 +8069,95 @@
       }
       if (!payload.nome) return showToast('Inserisci il nome paziente', true);
       if (pinEl && payload.pin.length !== 6) return showToast('Il PIN deve avere 6 cifre (ggmmaa)', true);
-      closeModal(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(res => {
-          setSyncing(-1); applyBundle(res.bundle);
-          STATE.selectedPatientId = res.savedId;
-          if (res.savedPercorsoId) STATE.selectedPercorsoId = res.savedPercorsoId;
-          if (res.savedFaseId) STATE.selectedFaseId = res.savedFaseId;
-          if (payload.stato === 'in_studio') STATE.activeTab = 'studio';
-          render(); showToast('Paziente salvato ✓');
-        })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiSavePatient(STATE.adminPin, payload);
+      const nowIso = new Date().toISOString();
+      let metaIds = null;
+      if (id) {
+        const cur = STATE.patients.find(x => x.id === id);
+        if (cur) {
+          cur.nome = payload.nome;
+          cur.telefono = payload.telefono;
+          cur.stato = payload.stato;
+          cur.attivo_in_studio = payload.stato === 'in_studio';
+          cur.allow_patient_whatsapp = payload.allow_patient_whatsapp;
+          cur.note = payload.note;
+          if (payload.accesso_bloccato !== undefined) cur.accesso_bloccato = payload.accesso_bloccato;
+        }
+        if (payload.stato === 'in_studio') {
+          STATE.selectedPatientId = id;
+          STATE.activeTab = 'studio';
+        }
+      } else {
+        const tmpPatId = 'tmp_pz_' + Math.random().toString(36).slice(2, 8);
+        const tmpPrcId = 'tmp_prc_' + Math.random().toString(36).slice(2, 8);
+        const tmpFasId = 'tmp_fas_' + Math.random().toString(36).slice(2, 8);
+        metaIds = { tempPatientId: tmpPatId, tempPercorsoId: tmpPrcId, tempFaseId: tmpFasId };
+        STATE.patients.push({
+          id: tmpPatId, token: '', nome: payload.nome, pin: '', pin_custom: false,
+          privacy_accepted_at: '', privacy_version: '', privacy_consent_videocheck: false,
+          accesso_bloccato: false, active_sessions: 0, telefono: payload.telefono,
+          stato: payload.stato, attivo_in_studio: payload.stato === 'in_studio',
+          allow_patient_whatsapp: payload.allow_patient_whatsapp, push_enabled: false,
+          push_hour: '18:00', note: payload.note, created_at: nowIso
+        });
+        STATE.percorsi.unshift({
+          id: tmpPrcId, patient_id: tmpPatId, titolo: payload.first_percorso_titolo,
+          obiettivo_clinico: payload.first_obiettivo, piano_b: '',
+          benchmarks: [], stato: payload.stato === 'non_attivo' ? 'concluso' : 'attivo',
+          created_at: nowIso, closed_at: '', note_cliniche: ''
+        });
+        STATE.fasi.push({
+          id: tmpFasId, patient_id: tmpPatId, percorso_id: tmpPrcId,
+          numero: 1, titolo: payload.first_fase_titolo, frequenza: payload.first_frequenza,
+          obiettivo_settimanale: 4, stato: payload.stato === 'non_attivo' ? 'completata' : 'attiva',
+          created_at: nowIso, closed_at: '', note_chiusura: ''
+        });
+        STATE.selectedPatientId = tmpPatId;
+        STATE.selectedPercorsoId = tmpPrcId;
+        STATE.selectedFaseId = tmpFasId;
+        if (payload.stato === 'in_studio') STATE.activeTab = 'studio';
+      }
+
+      closeModal();
+      render();
+      showToast('Paziente salvato ✓');
+      enqueueBgSync({
+        label: 'Salva paziente',
+        fn: 'apiSavePatient',
+        args: ['__ADMIN_CRED__', payload],
+        meta: metaIds
+      });
     }
 
     function deletePatient(id) {
       if (!confirm('Eliminare definitivamente questo paziente e tutti i suoi percorsi?')) return;
       STATE.patients = STATE.patients.filter(p => p.id !== id);
-      closeModal(); render(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); showToast('Paziente eliminato'); })
-        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiDeletePatient(STATE.adminPin, id);
+      STATE.percorsi = STATE.percorsi.filter(r => r.patient_id !== id);
+      STATE.fasi = STATE.fasi.filter(f => f.patient_id !== id);
+      STATE.schedules = STATE.schedules.filter(e => e.patient_id !== id);
+      if (STATE.selectedPatientId === id) { STATE.selectedPatientId = null; STATE.selectedPercorsoId = null; STATE.selectedFaseId = null; }
+      closeModal();
+      render();
+      showToast('Paziente eliminato');
+      enqueueBgSync({
+        label: 'Elimina paziente',
+        fn: 'apiDeletePatient',
+        args: ['__ADMIN_CRED__', id]
+      });
     }
 
     function openQrModal(patientId) {
-      const p = STATE.patients.find(x => x.id === patientId);
+      const realPid = TEMP_ID_MAP[patientId] || patientId;
+      const p = STATE.patients.find(x => x.id === realPid);
       if (!p) return;
+      if (!p.token) {
+        STATE._pendingQrPatientId = realPid;
+        openSheet(`Consegna a ${p.nome}`, `
+          <div id="qrWaitSpinner" class="py-10 text-center space-y-3">
+            <div class="w-8 h-8 mx-auto border-2 border-[#0D9488] border-t-transparent rounded-full animate-spin"></div>
+            <p class="text-xs font-semibold text-[#8E8E93]">Generazione link e QR personale in corso (1-2 sec)...</p>
+          </div>`);
+        return;
+      }
       if (isPatientDirty(patientId)) {
         syncAndCloseSinglePatient(patientId, false);
       }
