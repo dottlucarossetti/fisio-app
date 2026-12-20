@@ -304,6 +304,18 @@
       color: #F8FAFC !important;
       padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
     }
+    /* Vista Desktop Studio (>= 1024px) — solo lato fisioterapista */
+    @media (min-width: 1024px) {
+      #app.desktop-admin-shell {
+        max-width: 1520px !important;
+      }
+      body.desktop-admin-body {
+        padding-bottom: 1.5rem !important;
+      }
+      .desktop-scroll::-webkit-scrollbar { width: 6px; }
+      .desktop-scroll::-webkit-scrollbar-track { background: transparent; }
+      .desktop-scroll::-webkit-scrollbar-thumb { background: rgba(142,142,147,0.28); border-radius: 999px; }
+    }
     @media print {
       body { background: #ffffff !important; color: #1C1C1E !important; padding: 0 !important; margin: 0 !important; }
       #app, #modal-root, #photo-editor-root, #sync-pill, #toast, .no-print { display: none !important; }
@@ -441,7 +453,9 @@
       ban: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M5.64 5.64l12.72 12.72"/></svg>',
       swap: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>',
       shield: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l7 4v6c0 5-3.5 9.5-7 10-3.5-.5-7-5-7-10V6l7-4z"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4"/></svg>',
-      sun: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>'
+      sun: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>',
+      phone: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path stroke-linecap="round" d="M11 18h2"/></svg>',
+      monitor: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path stroke-linecap="round" d="M8 21h8m-4-4v4"/></svg>'
     };
 
     const STATE = {
@@ -501,7 +515,14 @@
       shiftCheckedEx: {},
       shiftExStatus: {},
       replaceTarget: null,
-      themePref: 'auto'
+      themePref: 'auto',
+      inboxMedia: [],
+      desktopContextTab: 'libreria',
+      desktopLibQuery: '',
+      desktopLibDistrict: 'Tutti',
+      inboxSelectedIds: [],
+      inboxQuickLabel: 'Partenza',
+      inboxLiveUploads: []
     };
     const BG_UPLOADS = {};
 
@@ -2252,21 +2273,26 @@
       drawShape('#14b8a6', lw);
     }
 
-    function openPhotoEditorFromFile(input) {
+    function openPhotoEditorFromFile(input, targetMode) {
       const file = input.files && input.files[0];
       if (!file) return;
       input.value = '';
+      const isInboxMode = targetMode === 'inbox';
 
-      if (STATE.editorMedia.some(m => !isImageType(m.type, m.url))) {
-        if (!confirm('Questo esercizio ha già un video. Sostituirlo con una sequenza di foto?')) return;
-        STATE.editorMedia = [];
-        renderEditorMediaList();
-      }
-      if (STATE.editorMedia.length >= 3) {
-        return showToast('Puoi inserire fino a 3 foto per esercizio.', true);
+      if (!isInboxMode) {
+        if (STATE.editorMedia.some(m => !isImageType(m.type, m.url))) {
+          if (!confirm('Questo esercizio ha già un video. Sostituirlo con una sequenza di foto?')) return;
+          STATE.editorMedia = [];
+          renderEditorMediaList();
+        }
+        if (STATE.editorMedia.length >= 3) {
+          return showToast('Puoi inserire fino a 3 foto per esercizio.', true);
+        }
       }
 
-      const suggestedLabel = STATE.editorMedia.length === 0 ? 'Partenza' : (STATE.editorMedia.length === 1 ? 'Arrivo' : 'Dettaglio');
+      const suggestedLabel = isInboxMode
+        ? (STATE.inboxQuickLabel || '')
+        : (STATE.editorMedia.length === 0 ? 'Partenza' : (STATE.editorMedia.length === 1 ? 'Arrivo' : 'Dettaglio'));
       const rawUrl = URL.createObjectURL(file);
       const img = new Image();
       img.onload = async () => {
@@ -2288,6 +2314,7 @@
           strokes: [],
           draftArrow: null,
           label: suggestedLabel,
+          targetMode: isInboxMode ? 'inbox' : 'editor',
           detecting: true,
           saving: false
         };
@@ -2608,6 +2635,8 @@
       const fileName = PHOTO_ED.fileName;
       const isVertical = PHOTO_ED.isVertical;
       const label = PHOTO_ED.label || '';
+      const targetMode = PHOTO_ED.targetMode || 'editor';
+      const hadPixelation = Boolean((PHOTO_ED.autoFace && PHOTO_ED.faceBoxes && PHOTO_ED.faceBoxes.length > 0) || (PHOTO_ED.strokes && PHOTO_ED.strokes.some(s => s.kind === 'blur')));
 
       cv.toBlob(blob => {
         if (!blob) {
@@ -2617,6 +2646,10 @@
         }
         // Chiusura ISTANTANEA dell'editor + upload su Drive in background!
         closePhotoEditor();
+        if (targetMode === 'inbox') {
+          enqueueInboxPhotoUpload(blob, fileName, isVertical, label, hadPixelation);
+          return;
+        }
         enqueueBackgroundPhotoUpload(blob, fileName, isVertical, label);
         renderEditorMediaList();
         const st = document.getElementById('exUploadStatus');
@@ -2872,8 +2905,13 @@
 
     function render() {
       const isImmersive = STATE.mode === 'patient' && STATE.session && STATE.session.step === 'play';
+      const isAdminMode = STATE.mode === 'admin';
       document.body.classList.toggle('immersive-mode', Boolean(isImmersive));
+      document.body.classList.toggle('desktop-admin-body', Boolean(isAdminMode));
+      const appEl = document.getElementById('app');
+      if (appEl) appEl.classList.toggle('desktop-admin-shell', Boolean(isAdminMode));
       applyThemeToDocument();
+      syncDesktopInboxPolling();
       if (STATE.mode === 'admin_gate') return renderAdminGate();
       if (STATE.mode === 'admin') return renderAdminApp();
       if (STATE.mode === 'patient_gate') return renderPatientGate();
@@ -2888,7 +2926,7 @@
             <div class="w-14 h-14 rounded-[18px] overflow-hidden shadow-md mb-5 border border-black/[0.06] bg-gradient-to-br from-[#0D9488] to-[#0F766E] text-white flex items-center justify-center font-extrabold text-lg">
               <img src="./icons/icon-192.png" alt="LR" class="w-full h-full object-cover" onerror="this.style.display='none'" />
             </div>
-            <div class="text-[11px] font-bold uppercase tracking-widest text-[#0D9488] mb-1">Studio 5.7</div>
+            <div class="text-[11px] font-bold uppercase tracking-widest text-[#0D9488] mb-1">Studio 5.8</div>
             <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1C1E] mb-1">${esc(STATE.studioName)}</h1>
             <p class="text-xs text-[#8E8E93] mb-6 leading-relaxed">Pazienti, percorsi clinici, fasi progressive ed esercizi domiciliari.</p>
             <input id="adminPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="PIN studio"
@@ -2969,6 +3007,7 @@
       STATE.benchmarkLogs = res.benchmarkLogs || [];
       STATE.phaseTemplates = res.phaseTemplates || [];
       STATE.exerciseLibrary = res.exerciseLibrary || [];
+      if (Array.isArray(res.inboxMedia)) STATE.inboxMedia = res.inboxMedia;
 
       restoreShiftDraftOverlay();
 
@@ -3230,30 +3269,114 @@
         const t = computeTriage(p);
         return t.status === 'red' || t.unseenChecks.length > 0;
       }).length;
-      const inStudioCount = STATE.patients.filter(p => p.stato === 'in_studio').length;
+      const inRoom = STATE.patients.filter(p => p.stato === 'in_studio');
+      const inStudioCount = inRoom.length;
+      const dirtyInRoomCount = inRoom.filter(p => isPatientDirty(p.id)).length;
+      const bgUpCount = getPendingBgUploadCount();
+      const inboxCount = (STATE.inboxMedia || []).length;
 
       window._pendingAdminThumbs = [];
       const bodyMarkup = STATE.activeTab === 'studio'
         ? renderStudioTab()
         : (STATE.activeTab === 'triage' ? renderTriageTab() : renderPatientsTab());
+      const rightPanelMarkup = renderDesktopContextPanelInner();
 
       document.getElementById('app').innerHTML = `
-        <header class="sticky top-0 z-30 glass border-b border-black/[0.08] px-4 pt-safe pb-3 flex items-center justify-between">
+        <header class="sticky top-0 z-30 glass border-b border-black/[0.08] px-4 lg:px-6 pt-safe pb-3 flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Studio 5.7 · ${esc(formatTodayHeaderDate())}</div>
-            <h1 class="text-[17px] font-extrabold tracking-tight text-[#1C1C1E] truncate">${esc(STATE.studioName)}</h1>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Studio 5.8 · ${esc(formatTodayHeaderDate())}</div>
+            <h1 class="text-[17px] lg:text-[18px] font-extrabold tracking-tight text-[#1C1C1E] truncate">${esc(STATE.studioName)}</h1>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="openIphoneToPcCaptureModal()" class="lg:hidden inline-flex items-center gap-1 px-2.5 h-9 rounded-full bg-[#007AFF]/12 text-[#007AFF] border border-[#007AFF]/25 text-[11px] font-extrabold active:scale-95 transition" title="Scatta foto o video da inviare al PC">
+              ${ICONS.camera}<span>→ PC</span>
+            </button>
             <button onclick="toggleLightDarkQuick()" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95 transition" title="Cambia tema Chiaro/Scuro">${isEffectiveDarkTheme() ? ICONS.sun : ICONS.moon}</button>
             <button onclick="refreshStudio(false)" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95" title="Aggiorna">${ICONS.refresh}</button>
             <button onclick="openSettingsModal()" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95" title="Impostazioni">${ICONS.settings}</button>
-            <button onclick="openPatientModal(null)" class="flex items-center gap-1 px-3.5 h-9 rounded-full btn-glow-teal text-white text-xs font-extrabold active:scale-95">${ICONS.plus}<span>Paziente</span></button>
+            <button onclick="openPatientModal(null)" class="flex items-center gap-1 px-3.5 h-9 rounded-full btn-glow-teal text-white text-xs font-extrabold active:scale-95">${ICONS.plus}<span class="hidden sm:inline">Paziente</span></button>
           </div>
         </header>
 
-        <main class="p-4">${bodyMarkup}</main>
+        <div class="lg:grid lg:grid-cols-[256px_minmax(0,1fr)_356px] lg:gap-5 lg:px-5 lg:py-5 lg:items-start">
+          <!-- Colonna Sinistra Desktop (Sidebar fissa: navigazione + turno attivo + chiudi turno) -->
+          <aside class="hidden lg:flex lg:flex-col gap-3.5 sticky top-[76px] max-h-[calc(100vh-5.8rem)]">
+            <div class="card rounded-[24px] p-2.5 space-y-1">
+              <button onclick="switchTab('studio')" class="w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-xs font-bold transition ${STATE.activeTab === 'studio' ? 'btn-glow-teal text-white' : 'text-[#3C3C43] hover:bg-[#F2F2F7]'}">
+                <span class="inline-flex items-center gap-2.5">${ICONS.room}<span>In studio</span></span>
+                ${inStudioCount > 0 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${STATE.activeTab === 'studio' ? 'bg-black/20 text-white' : 'bg-[#0D9488]/15 text-[#0D9488]'}">${inStudioCount}</span>` : ''}
+              </button>
+              <button onclick="switchTab('triage')" class="w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-xs font-bold transition ${STATE.activeTab === 'triage' ? 'btn-glow-teal text-white' : 'text-[#3C3C43] hover:bg-[#F2F2F7]'}">
+                <span class="inline-flex items-center gap-2.5">${ICONS.triage}<span>Triage</span></span>
+                ${alertCount > 0 ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums bg-[#FF3B30] text-white">${alertCount}</span>` : ''}
+              </button>
+              <button onclick="switchTab('patients')" class="w-full flex items-center justify-between px-3 py-2.5 rounded-2xl text-xs font-bold transition ${STATE.activeTab === 'patients' ? 'btn-glow-teal text-white' : 'text-[#3C3C43] hover:bg-[#F2F2F7]'}">
+                <span class="inline-flex items-center gap-2.5">${ICONS.users}<span>Pazienti</span></span>
+                <span class="text-[10px] opacity-70 tabular-nums">${activePool.length}</span>
+              </button>
+            </div>
 
-        <nav class="fixed bottom-0 left-0 right-0 z-30 glass border-t border-black/[0.09] pb-safe">
+            <div class="card rounded-[24px] p-3 flex-1 min-h-0 flex flex-col">
+              <div class="flex items-center justify-between px-1 mb-2.5 shrink-0">
+                <span class="text-[10px] font-extrabold uppercase tracking-wider text-[#8E8E93]">Turno attivo (${inRoom.length})</span>
+                <button type="button" onclick="openStartTurnModal()" class="inline-flex items-center gap-0.5 px-2.5 py-1 rounded-full bg-[#0D9488]/12 text-[#0D9488] text-[10px] font-extrabold active:scale-95">
+                  ${ICONS.plus}<span>Turno</span>
+                </button>
+              </div>
+              <div class="space-y-1.5 overflow-y-auto desktop-scroll pr-0.5 flex-1">
+                ${inRoom.length === 0 ? `
+                  <div class="py-5 px-2 text-center">
+                    <p class="text-[11px] text-[#8E8E93] mb-2.5">Nessun paziente in sala.</p>
+                    <button type="button" onclick="openStartTurnModal()" class="w-full py-2 rounded-xl bg-[#F2F2F7] text-[#0D9488] text-xs font-bold">Apri turno</button>
+                  </div>` : inRoom.map(p => {
+                    const isSel = STATE.activeTab === 'studio' && p.id === STATE.selectedPatientId;
+                    const t = computeTriage(p);
+                    const prog = getShiftProgressForPatient(p.id);
+                    const dirty = isPatientDirty(p.id);
+                    const pPrc = getPatientPercorsi(p.id);
+                    const actPrc = pPrc.find(r => r.stato === 'attivo') || pPrc[0];
+                    return `
+                      <button type="button" onclick="selectPatient('${esc(p.id)}'); switchTab('studio');"
+                        class="w-full p-2.5 rounded-2xl border text-left flex items-center gap-2.5 transition ${isSel ? (isEffectiveDarkTheme() ? 'bg-[#0D9488]/20 border-[#2DD4BF]/50' : 'bg-[#1C1C1E] text-white border-[#1C1C1E] shadow-sm') : 'bg-[#F9F9FB] border-black/[0.06] hover:border-[#0D9488]/40'}">
+                        <span class="relative w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-extrabold shrink-0 ${isSel ? 'bg-[#0D9488] text-white' : 'bg-white text-[#3C3C43] border border-black/[0.06]'}">
+                          ${esc(initials(p.nome))}
+                          <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ${isSel ? 'ring-[#1C1C1E]' : 'ring-white'} ${t.dot}"></span>
+                        </span>
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1">
+                            <span class="text-xs font-extrabold truncate ${isSel && !isEffectiveDarkTheme() ? 'text-white' : 'text-[#1C1C1E]'}">${esc(p.nome)}</span>
+                            ${dirty ? `<span class="w-2 h-2 rounded-full bg-[#FF9500] shrink-0" title="Modifiche da salvare"></span>` : ''}
+                          </div>
+                          <div class="text-[10px] truncate ${isSel && !isEffectiveDarkTheme() ? 'text-slate-300' : 'text-[#8E8E93]'}">${actPrc ? esc(actPrc.titolo) : 'Nessun percorso'}</div>
+                        </div>
+                        ${prog.total > 0 ? `<span class="shrink-0 text-[10px] font-extrabold tabular-nums px-1.5 py-0.5 rounded-full ${prog.done === prog.total ? 'bg-[#34C759] text-white' : (isSel && !isEffectiveDarkTheme() ? 'bg-white/15 text-emerald-300' : 'bg-emerald-50 text-[#248A3D]')}">${prog.done}/${prog.total}</span>` : ''}
+                      </button>`;
+                  }).join('')}
+              </div>
+
+              ${inRoom.length > 0 ? `
+                <div class="pt-3 mt-3 border-t border-black/[0.06] shrink-0 space-y-2">
+                  <div class="text-[10px] text-[#8E8E93] px-1 flex items-center justify-between">
+                    <span>${dirtyInRoomCount > 0 ? `${dirtyInRoomCount} sched${dirtyInRoomCount === 1 ? 'a modificata' : 'e modificate'}` : 'Pronto a chiudere'}</span>
+                    ${bgUpCount > 0 ? `<span class="text-amber-600 font-bold">Upload (${bgUpCount})...</span>` : ''}
+                  </div>
+                  <button type="button" onclick="openCloseTurnModal()" class="w-full py-3 rounded-2xl btn-glow-teal text-white text-xs font-extrabold active:scale-[0.98] transition">
+                    Chiudi turno ✓
+                  </button>
+                </div>` : ''}
+            </div>
+          </aside>
+
+          <!-- Colonna Centrale (Workspace principale) -->
+          <main class="p-4 lg:p-0 min-w-0">${bodyMarkup}</main>
+
+          <!-- Colonna Destra Desktop (Pannello contestuale: Libreria | Scatti iPhone | Grafico) -->
+          <aside id="desktopContextPanel" class="hidden lg:flex lg:flex-col sticky top-[76px] max-h-[calc(100vh-5.8rem)]">
+            ${rightPanelMarkup}
+          </aside>
+        </div>
+
+        <nav class="lg:hidden fixed bottom-0 left-0 right-0 z-30 glass border-t border-black/[0.09] pb-safe">
           <div class="max-w-lg mx-auto grid grid-cols-3 px-3 pt-1.5 pb-1">
             <button onclick="switchTab('studio')" class="relative flex flex-col items-center py-1 rounded-2xl transition active:scale-95 ${STATE.activeTab === 'studio' ? 'text-[#0D9488] font-bold' : 'text-[#8E8E93] font-medium'}">
               <div class="relative">${ICONS.room}${inStudioCount > 0 ? `<span class="absolute -top-1 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#0D9488] text-white text-[10px] font-bold tabular-nums flex items-center justify-center shadow-sm">${inStudioCount}</span>` : ''}</div>
@@ -3279,6 +3402,733 @@
     function switchTab(tab) { STATE.activeTab = tab; render(); }
 
     /* ===========================
+       PANNELLO DESTRO DESKTOP & CASSETTO SCATTI IPHONE -> PC (v5.8)
+       =========================== */
+
+    let _desktopInboxPollTimer = null;
+    let _desktopInboxFetching = false;
+
+    function syncDesktopInboxPolling() {
+      const wantPoll = STATE.mode === 'admin' && window.innerWidth >= 1024;
+      if (wantPoll && !_desktopInboxPollTimer) {
+        _desktopInboxPollTimer = setInterval(() => {
+          if (STATE.mode !== 'admin' || window.innerWidth < 1024) return;
+          if (document.hidden || _desktopInboxFetching) return;
+          const modalRoot = document.getElementById('modal-root');
+          if (modalRoot && modalRoot.innerHTML.trim()) return;
+          refreshInboxMedia(true);
+        }, 6000);
+      } else if (!wantPoll && _desktopInboxPollTimer) {
+        clearInterval(_desktopInboxPollTimer);
+        _desktopInboxPollTimer = null;
+      }
+    }
+
+    function refreshInboxMedia(silent) {
+      if (_desktopInboxFetching || !STATE.adminPin) return;
+      _desktopInboxFetching = true;
+      if (!silent) setSyncing(1);
+      gasRun()
+        .withSuccessHandler(res => {
+          _desktopInboxFetching = false;
+          if (!silent) setSyncing(-1);
+          const nextItems = (res && Array.isArray(res.items)) ? res.items : [];
+          const prevSig = JSON.stringify((STATE.inboxMedia || []).map(x => [x.id, x.url, x.video_type]));
+          const nextSig = JSON.stringify(nextItems.map(x => [x.id, x.url, x.video_type]));
+          const prevCount = (STATE.inboxMedia || []).length;
+          STATE.inboxMedia = nextItems;
+          if (prevSig !== nextSig) {
+            if (silent && nextItems.length > prevCount) {
+              showToast(`Nuovo scatto ricevuto da iPhone (${nextItems.length}) ✓`);
+            }
+            updateDesktopContextPanelInPlace();
+            if (document.getElementById('iphonePcInboxFeed')) renderIphoneToPcLiveFeed();
+          } else if (!silent) {
+            showToast('Cassetto aggiornato');
+          }
+        })
+        .withFailureHandler(err => {
+          _desktopInboxFetching = false;
+          if (!silent) { setSyncing(-1); showToast(err.message, true); }
+        })
+        .apiGetInboxMedia(STATE.adminPin);
+    }
+
+    function setDesktopContextTab(tab) {
+      STATE.desktopContextTab = tab;
+      if (tab === 'scatti') refreshInboxMedia(true);
+      updateDesktopContextPanelInPlace();
+    }
+
+    function updateDesktopContextPanelInPlace() {
+      const panel = document.getElementById('desktopContextPanel');
+      if (!panel) return;
+      window._pendingAdminThumbs = [];
+      panel.innerHTML = renderDesktopContextPanelInner();
+      if (window._pendingAdminThumbs && window._pendingAdminThumbs.length) {
+        const list = window._pendingAdminThumbs;
+        window._pendingAdminThumbs = [];
+        hydratePendingThumbSlots(list);
+      }
+    }
+
+    function onDesktopLibSearchInput(val) {
+      STATE.desktopLibQuery = val;
+      const listEl = document.getElementById('desktopLibListContainer');
+      if (!listEl) return;
+      window._pendingAdminThumbs = [];
+      listEl.innerHTML = renderDesktopLibraryListItems();
+      if (window._pendingAdminThumbs && window._pendingAdminThumbs.length) {
+        const list = window._pendingAdminThumbs;
+        window._pendingAdminThumbs = [];
+        hydratePendingThumbSlots(list);
+      }
+    }
+
+    function getActiveDesktopTargetFase() {
+      const selected = STATE.patients.find(p => p.id === STATE.selectedPatientId) || STATE.patients.find(p => p.stato === 'in_studio') || null;
+      if (!selected) return null;
+      ensureSelectionsForPatient(selected.id);
+      const pPercorsi = getPatientPercorsi(selected.id);
+      const curPrc = pPercorsi.find(r => r.id === STATE.selectedPercorsoId) || pPercorsi.find(r => r.stato === 'attivo') || pPercorsi[0] || null;
+      if (!curPrc) return null;
+      const curFasi = getPercorsoFasi(curPrc.id);
+      const curFase = curFasi.find(f => f.id === STATE.selectedFaseId) || curFasi.find(f => f.stato === 'attiva') || curFasi[curFasi.length - 1] || null;
+      return curFase ? { patient: selected, percorso: curPrc, fase: curFase } : null;
+    }
+
+    function quickAddLibraryItemToActiveFase(libItemId) {
+      const ctx = getActiveDesktopTargetFase();
+      if (!ctx) return showToast('Apri prima un paziente con un percorso attivo.', true);
+      const lib = (STATE.exerciseLibrary || []).find(x => x.id === libItemId);
+      if (!lib) return;
+      const current = getFaseExercises(ctx.fase.id).map(e => ({ ...e }));
+      const newId = 'tmp_' + Math.random().toString(36).slice(2, 8);
+      current.push(cleanExercisePayload({
+        id: newId,
+        titolo: lib.titolo,
+        distretto: lib.distretto || 'Generale',
+        modalita: lib.modalita || 'tolleranza',
+        criterio_stop: lib.criterio_stop || '',
+        durata_sec: lib.durata_sec || 0,
+        serie: lib.serie || 1,
+        recupero_sec: lib.recupero_sec || 30,
+        bilaterale: Boolean(lib.bilaterale),
+        cue: lib.cue || '',
+        video_url: lib.video_url || '',
+        video_type: lib.video_type || 'none',
+        media: (lib.media || []).map(m => ({ url: m.url, type: m.type, label: m.label || '' })),
+        completato: false
+      }, ctx.fase, current.length + 1));
+      STATE.shiftExStatus[newId] = 'new';
+      stageOrSaveFaseExercises(ctx.fase.id, current, `Aggiunto "${lib.titolo}" a ${ctx.patient.nome.split(' ')[0]} ✓`);
+    }
+
+    function renderDesktopLibraryListItems() {
+      const q = (STATE.desktopLibQuery || '').trim().toLowerCase();
+      const dist = STATE.desktopLibDistrict || 'Tutti';
+      const ctx = getActiveDesktopTargetFase();
+      const existingTitles = new Set(ctx ? getFaseExercises(ctx.fase.id).filter(e => !e.completato).map(e => String(e.titolo || '').trim().toLowerCase()) : []);
+      const items = (STATE.exerciseLibrary || []).filter(it => {
+        const matchD = dist === 'Tutti' || String(it.distretto || 'Generale').toLowerCase() === dist.toLowerCase();
+        const matchQ = !q || it.titolo.toLowerCase().includes(q) || String(it.distretto || '').toLowerCase().includes(q) || String(it.cue || '').toLowerCase().includes(q);
+        return matchD && matchQ;
+      });
+
+      if (!items.length) {
+        return `<div class="py-10 text-center text-xs text-[#8E8E93]">Nessun esercizio trovato.</div>`;
+      }
+      return items.map((it, idx) => {
+        const thumb = buildThumbTileHtml('dskLibTh_' + it.id, it, idx + 1, true, window._pendingAdminThumbs);
+        const already = existingTitles.has(String(it.titolo || '').trim().toLowerCase());
+        return `
+          <div class="p-2.5 rounded-2xl bg-[#F9F9FB] border border-black/[0.06] flex items-center gap-2.5 hover:border-[#0D9488]/40 transition">
+            ${thumb}
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1">
+                <span class="text-xs font-bold text-[#1C1C1E] truncate">${esc(it.titolo)}</span>
+                ${already ? `<span class="shrink-0 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[9px] font-bold">In scheda</span>` : ''}
+              </div>
+              <div class="text-[10px] text-[#8E8E93] truncate">${esc(it.distretto)} · ${esc(it.criterio_stop || modeLabel(it.modalita))}</div>
+            </div>
+            <button type="button" onclick="quickAddLibraryItemToActiveFase('${esc(it.id)}')" title="Aggiungi subito alla scheda"
+              class="w-8 h-8 rounded-full btn-glow-teal text-white flex items-center justify-center shrink-0 active:scale-90 transition">
+              ${ICONS.plus}
+            </button>
+          </div>`;
+      }).join('');
+    }
+
+    function renderDesktopContextPanelInner() {
+      const tab = STATE.desktopContextTab || 'libreria';
+      const inbox = STATE.inboxMedia || [];
+      const selInbox = new Set(STATE.inboxSelectedIds || []);
+      const ctx = getActiveDesktopTargetFase();
+
+      let bodyHtml = '';
+      if (tab === 'libreria') {
+        const dist = STATE.desktopLibDistrict || 'Tutti';
+        bodyHtml = `
+          <div class="flex gap-1.5 mb-2.5 shrink-0">
+            <div class="relative flex-1">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#8E8E93]">${ICONS.search}</span>
+              <input id="desktopLibSearch" value="${esc(STATE.desktopLibQuery || '')}" oninput="onDesktopLibSearchInput(this.value)"
+                placeholder="Cerca esercizio..." class="w-full pl-9 pr-3 py-2 rounded-xl bg-[#F2F2F7] text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488]" />
+            </div>
+            <button type="button" onclick="openLibraryPickerModal(null, true)" class="shrink-0 px-2.5 py-2 rounded-xl bg-[#F2F2F7] text-[#3C3C43] text-[11px] font-bold hover:bg-[#E5E5EA]">Gestisci</button>
+          </div>
+          <div class="flex gap-1 overflow-x-auto no-scrollbar pb-2 mb-2 shrink-0">
+            ${DISTRETTI_LIB.map(d => `
+              <button type="button" onclick="STATE.desktopLibDistrict='${esc(d)}'; updateDesktopContextPanelInPlace();"
+                class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold transition ${dist === d ? 'bg-[#1C1C1E] text-white' : 'bg-[#F2F2F7] text-[#636366]'}">${esc(d)}</button>`).join('')}
+          </div>
+          <div id="desktopLibListContainer" class="flex-1 overflow-y-auto desktop-scroll space-y-2 pr-0.5">
+            ${renderDesktopLibraryListItems()}
+          </div>`;
+      } else if (tab === 'scatti') {
+        bodyHtml = `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-emerald-50/75 border border-emerald-200/70 mb-2.5 shrink-0">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-[#34C759] animate-pulse shrink-0"></span>
+              <span class="text-[11px] font-bold text-emerald-900 truncate">Pronto da iPhone · Auto-sync</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <button type="button" onclick="refreshInboxMedia(false)" class="p-1.5 rounded-lg bg-white/80 text-[#3C3C43] active:scale-95" title="Controlla ora">${ICONS.refresh}</button>
+              <label class="px-2 py-1 rounded-lg bg-white/80 text-[#0D9488] text-[10px] font-extrabold cursor-pointer active:scale-95" title="Carica foto o video dal PC">
+                + PC
+                <input type="file" accept="image/*,video/*" class="hidden" onchange="handleDesktopInboxFileUpload(this)" />
+              </label>
+              ${inbox.length > 0 ? `<button type="button" onclick="deleteInboxItem('ALL')" class="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-[10px] font-bold">Svuota</button>` : ''}
+            </div>
+          </div>
+
+          ${selInbox.size > 0 ? `
+            <div class="mb-2.5 p-2.5 rounded-2xl bg-[#0D9488]/12 border border-[#0D9488]/30 flex items-center justify-between gap-2 shrink-0">
+              <span class="text-[11px] font-extrabold text-[#0D9488]">${selInbox.size} selezionat${selInbox.size === 1 ? 'o' : 'i'}</span>
+              <div class="flex gap-1.5">
+                <button type="button" onclick="useSelectedInboxForNewExercise()" class="px-3 py-1.5 rounded-xl btn-glow-teal text-white text-[11px] font-extrabold">Nuovo es. (${selInbox.size})</button>
+                <button type="button" onclick="STATE.inboxSelectedIds=[]; updateDesktopContextPanelInPlace();" class="px-2 py-1.5 rounded-xl bg-white text-[#3C3C43] text-[10px] font-bold">✕</button>
+              </div>
+            </div>` : ''}
+
+          <div class="flex-1 overflow-y-auto desktop-scroll space-y-2.5 pr-0.5">
+            ${inbox.length === 0 ? `
+              <div class="py-10 px-4 text-center">
+                <div class="w-11 h-11 mx-auto rounded-2xl bg-[#007AFF]/10 text-[#007AFF] flex items-center justify-center mb-3">${ICONS.phone}</div>
+                <div class="text-xs font-extrabold text-[#1C1C1E] mb-1">Nessuno scatto in attesa</div>
+                <p class="text-[11px] text-[#8E8E93] leading-relaxed">Apri l'app sull'iPhone e tocca <strong>📷 → PC</strong> in alto: foto e video appariranno qui da soli in pochi secondi.</p>
+              </div>` : inbox.map((it, idx) => {
+                const isSel = selInbox.has(it.id);
+                const fakeEx = { media: [{ url: it.url, type: it.video_type, label: it.label }], video_url: it.url, video_type: it.video_type };
+                const thumb = buildThumbTileHtml('inbTh_' + it.id, fakeEx, idx + 1, true, window._pendingAdminThumbs);
+                const pending = isPendingVideo(it.url);
+                const isImg = it.media_kind === 'image' || isImageType(it.video_type, it.url);
+                const timeStr = it.created_at ? new Date(it.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
+                return `
+                  <div class="p-2.5 rounded-2xl border transition ${isSel ? 'bg-[#0D9488]/10 border-[#0D9488]' : 'bg-[#F9F9FB] border-black/[0.06]'}">
+                    <div class="flex items-start gap-2.5">
+                      <button type="button" onclick="toggleInboxSelect('${esc(it.id)}')" class="mt-2 w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 ${isSel ? 'bg-[#0D9488] border-[#0D9488] text-white' : 'border-[#C7C7CC] bg-white'}">
+                        ${isSel ? ICONS.check : ''}
+                      </button>
+                      ${thumb}
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center justify-between gap-1">
+                          <span class="text-xs font-extrabold text-[#1C1C1E] truncate">${isImg ? 'Foto' : 'Video'}${it.label ? ' · ' + esc(it.label) : ''}</span>
+                          <span class="text-[10px] text-[#8E8E93] tabular-nums shrink-0">${esc(timeStr)}</span>
+                        </div>
+                        <div class="flex items-center gap-1 flex-wrap mt-1">
+                          ${pending ? `<span class="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 text-[9px] font-bold">In coda Mac</span>` : `<span class="px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#248A3D] text-[9px] font-bold">Pronto ✓</span>`}
+                          ${it.pixelated ? `<span class="px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-800 text-[9px] font-bold">Pixelato</span>` : ''}
+                        </div>
+                        <div class="flex items-center gap-1.5 mt-2">
+                          <button type="button" onclick="useSingleInboxForNewExercise('${esc(it.id)}')" class="flex-1 py-1.5 px-2 rounded-xl btn-glow-teal text-white text-[10px] font-extrabold active:scale-95">+ Nuovo es.</button>
+                          <button type="button" onclick="openAttachInboxModal('${esc(it.id)}')" class="flex-1 py-1.5 px-2 rounded-xl bg-white border border-black/[0.08] text-[#1C1C1E] text-[10px] font-bold active:scale-95">Aggancia</button>
+                          <button type="button" onclick="deleteInboxItem('${esc(it.id)}')" class="p-1.5 rounded-xl bg-red-50 text-red-600 shrink-0" title="Rimuovi dal cassetto">${ICONS.trash}</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>`;
+              }).join('')}
+          </div>
+          <div class="pt-2.5 mt-2 border-t border-black/[0.06] text-[10px] text-[#8E8E93] flex items-center justify-between shrink-0">
+            <span>Rimozione auto 24h · Drive privato</span>
+            <span class="font-bold">${inbox.length} element${inbox.length === 1 ? 'o' : 'i'}</span>
+          </div>`;
+      } else {
+        // Tab Grafico & Video-check del paziente selezionato
+        if (!ctx) {
+          bodyHtml = `<div class="py-12 text-center text-xs text-[#8E8E93]">Seleziona un paziente per vedere andamento e video-check.</div>`;
+        } else {
+          const prcLogs = STATE.logs.filter(l => l.percorso_id === ctx.percorso.id);
+          const prcBmLogs = STATE.benchmarkLogs.filter(b => b.percorso_id === ctx.percorso.id);
+          const trend = analyzeClinicalTrend(prcLogs, ctx.percorso.benchmarks || [], prcBmLogs);
+          const unseen = getUnseenVideoChecks(ctx.patient.id, ctx.percorso.id);
+          const bms = ctx.percorso.benchmarks || [];
+          let pts = [], capLbl = 'Durata (min)';
+          if (bms.length > 0) {
+            const s = prcBmLogs.filter(x => x.benchmark_id === bms[0].id).slice().sort((a, b) => a.date_iso.localeCompare(b.date_iso)).slice(-10);
+            if (s.length > 0) {
+              capLbl = `${bms[0].nome} (${bms[0].unita})`;
+              pts = s.map(x => ({ dateIso: x.date_iso, capVal: x.valore, symVal: x.sintomi, isRed: x.sintomi >= 7 }));
+            }
+          }
+          if (!pts.length && prcLogs.length > 0) {
+            pts = prcLogs.slice(0, 10).reverse().map(l => ({
+              dateIso: l.date_iso,
+              capVal: Math.max(0.5, Math.round((l.duration_sec / 60) * 10) / 10),
+              symVal: l.post_pain,
+              isRed: l.has_red
+            }));
+          }
+
+          bodyHtml = `
+            <div class="flex-1 overflow-y-auto desktop-scroll space-y-3 pr-0.5">
+              <div class="p-3 rounded-2xl border ${trend.cardCls}">
+                <div class="text-xs font-extrabold">${esc(trend.title)}</div>
+                <p class="text-[11px] opacity-85 mt-0.5">${esc(trend.subtitle)}</p>
+              </div>
+
+              <div class="p-3 rounded-2xl bg-[#F9F9FB] border border-black/[0.06]">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-xs font-extrabold text-[#1C1C1E]">Capacità vs Sintomi</span>
+                  <button type="button" onclick="openProgressModal('${esc(ctx.patient.id)}','${esc(ctx.percorso.id)}')" class="text-[11px] font-bold text-[#007AFF]">Dettagli ›</button>
+                </div>
+                ${renderDualSvgChart(pts, capLbl, true)}
+              </div>
+
+              ${unseen.length > 0 ? `
+                <div class="p-3 rounded-2xl bg-violet-50 border border-violet-200/80 space-y-2">
+                  <div class="text-[11px] font-extrabold text-violet-900">Video-check da vedere (${unseen.length})</div>
+                  ${unseen.map(u => `
+                    <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-violet-200/70">
+                      <span class="text-xs font-bold text-[#1C1C1E] truncate">${esc(u.titolo)}</span>
+                      <button type="button" onclick="openReviewVideoCheckModal('${esc(u.id)}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[10px] font-bold">Guarda</button>
+                    </div>`).join('')}
+                </div>` : ''}
+
+              ${bms.length > 0 ? `
+                <div class="p-3 rounded-2xl bg-[#F9F9FB] border border-black/[0.06] space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-extrabold uppercase tracking-wider text-[#8E8E93]">Benchmark</span>
+                    <button type="button" onclick="openBenchmarkConfigModal('${esc(ctx.percorso.id)}')" class="text-[10px] font-bold text-[#0D9488]">Configura</button>
+                  </div>
+                  ${bms.map(bm => {
+                    const lastBm = prcBmLogs.find(x => x.benchmark_id === bm.id);
+                    return `
+                      <div class="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-black/[0.06]">
+                        <div class="min-w-0">
+                          <div class="text-xs font-bold text-[#1C1C1E] truncate">${esc(bm.nome)}</div>
+                          <div class="text-[10px] text-[#8E8E93]">${lastBm ? `${esc(formatBmVal(lastBm.valore, bm.unita))} · Sintomi ${lastBm.sintomi}/10` : 'Nessuna misura'}</div>
+                        </div>
+                        <button type="button" onclick="openLogBenchmarkModal('${esc(ctx.patient.id)}','${esc(ctx.percorso.id)}','${esc(bm.id)}',true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-[#0D9488] text-white text-[10px] font-bold">+ Misura</button>
+                      </div>`;
+                  }).join('')}
+                </div>` : ''}
+
+              <button type="button" onclick="openClinicalReportView('${esc(ctx.patient.id)}','${esc(ctx.percorso.id)}')" class="w-full py-2.5 rounded-2xl bg-[#F2F2F7] text-[#1C1C1E] text-xs font-bold flex items-center justify-center gap-1.5">
+                ${ICONS.printer}<span>Apri Report Clinico PDF</span>
+              </button>
+            </div>`;
+        }
+      }
+
+      return `
+        <div class="card rounded-[24px] p-3.5 flex flex-col max-h-[calc(100vh-5.8rem)]">
+          <div class="ios-seg-track grid grid-cols-3 gap-1 mb-3 shrink-0">
+            <button type="button" onclick="setDesktopContextTab('libreria')" class="py-1.5 rounded-[10px] text-[11px] font-bold transition ${tab === 'libreria' ? 'ios-seg-active' : 'text-[#636366]'}">Libreria</button>
+            <button type="button" onclick="setDesktopContextTab('scatti')" class="py-1.5 rounded-[10px] text-[11px] font-bold transition inline-flex items-center justify-center gap-1 ${tab === 'scatti' ? 'ios-seg-active' : 'text-[#636366]'}">
+              <span>Scatti</span>
+              ${inbox.length > 0 ? `<span class="px-1.5 py-0.2 rounded-full bg-[#34C759] text-white text-[9px] font-extrabold tabular-nums">${inbox.length}</span>` : ''}
+            </button>
+            <button type="button" onclick="setDesktopContextTab('grafico')" class="py-1.5 rounded-[10px] text-[11px] font-bold transition ${tab === 'grafico' ? 'ios-seg-active' : 'text-[#636366]'}">Grafico</button>
+          </div>
+          ${bodyHtml}
+        </div>`;
+    }
+
+    function toggleInboxSelect(itemId) {
+      const arr = STATE.inboxSelectedIds || [];
+      const i = arr.indexOf(itemId);
+      if (i >= 0) arr.splice(i, 1);
+      else {
+        if (arr.length >= 3) return showToast('Puoi selezionare fino a 3 scatti insieme.', true);
+        arr.push(itemId);
+      }
+      STATE.inboxSelectedIds = arr;
+      updateDesktopContextPanelInPlace();
+    }
+
+    function useSingleInboxForNewExercise(itemId) {
+      const ctx = getActiveDesktopTargetFase();
+      if (!ctx) return showToast('Seleziona prima un paziente con percorso attivo.', true);
+      const it = (STATE.inboxMedia || []).find(x => x.id === itemId);
+      if (!it) return;
+      openQuickCaptureModal(ctx.fase.id, null, [{ url: it.url, type: it.video_type, label: it.label }]);
+    }
+
+    function useSelectedInboxForNewExercise() {
+      const ctx = getActiveDesktopTargetFase();
+      if (!ctx) return showToast('Seleziona prima un paziente con percorso attivo.', true);
+      const picked = (STATE.inboxSelectedIds || [])
+        .map(id => (STATE.inboxMedia || []).find(x => x.id === id))
+        .filter(Boolean);
+      if (!picked.length) return;
+      STATE.inboxSelectedIds = [];
+      updateDesktopContextPanelInPlace();
+      openQuickCaptureModal(ctx.fase.id, null, picked.map(it => ({ url: it.url, type: it.video_type, label: it.label })));
+    }
+
+    function openAttachInboxModal(itemId) {
+      const it = (STATE.inboxMedia || []).find(x => x.id === itemId);
+      if (!it) return;
+      const ctx = getActiveDesktopTargetFase();
+      const patExercises = ctx ? getFaseExercises(ctx.fase.id).filter(e => !e.completato) : [];
+      const libItems = STATE.exerciseLibrary || [];
+
+      openSheet('Aggancia scatto a un esercizio', `
+        <div class="space-y-4">
+          ${ctx ? `
+            <div class="space-y-2">
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#0D9488]">Scheda attiva · ${esc(ctx.patient.nome)}</div>
+              ${patExercises.length === 0 ? `<p class="text-xs text-[#8E8E93]">Nessun esercizio attivo nella fase corrente.</p>` : patExercises.map(ex => `
+                <button type="button" onclick="attachInboxToPatientExercise('${esc(it.id)}','${esc(ctx.fase.id)}','${esc(ex.id)}')"
+                  class="w-full p-3 rounded-2xl bg-[#F9F9FB] border border-black/[0.08] text-left flex items-center justify-between gap-2 hover:border-[#0D9488] active:scale-[0.99]">
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-[#1C1C1E] truncate">${esc(ex.titolo)}</div>
+                    <div class="text-[10px] text-[#8E8E93]">${(ex.media || []).length} media attuali</div>
+                  </div>
+                  <span class="shrink-0 px-2.5 py-1 rounded-lg bg-[#0D9488] text-white text-[10px] font-extrabold">+ Aggancia</span>
+                </button>`).join('')}
+            </div>` : ''}
+
+          <div class="space-y-2 pt-2 border-t border-black/[0.06]">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#8E8E93]">Oppure salva in un esercizio della Libreria</div>
+            <div class="max-h-56 overflow-y-auto space-y-1.5">
+              ${libItems.map(lib => `
+                <button type="button" onclick="attachInboxToLibraryExercise('${esc(it.id)}','${esc(lib.id)}')"
+                  class="w-full p-2.5 rounded-xl bg-white border border-black/[0.08] text-left flex items-center justify-between gap-2 hover:border-[#007AFF]">
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-[#1C1C1E] truncate">${esc(lib.titolo)}</div>
+                    <div class="text-[10px] text-[#8E8E93]">${esc(lib.distretto)} · ${(lib.media || []).length} media</div>
+                  </div>
+                  <span class="shrink-0 px-2.5 py-1 rounded-lg bg-[#007AFF]/12 text-[#007AFF] text-[10px] font-bold">In Libreria</span>
+                </button>`).join('')}
+            </div>
+          </div>
+        </div>`);
+    }
+
+    function attachInboxToPatientExercise(inboxId, faseId, exId) {
+      const it = (STATE.inboxMedia || []).find(x => x.id === inboxId);
+      if (!it) return;
+      const list = getFaseExercises(faseId).map(e => {
+        if (e.id !== exId) return e;
+        const isImgNew = it.media_kind === 'image' || isImageType(it.video_type, it.url);
+        let curMedia = (e.media && e.media.length) ? e.media.map(m => ({ ...m })) : (e.video_url ? [{ url: e.video_url, type: e.video_type, label: '' }] : []);
+        if (!isImgNew || curMedia.some(m => !isImageType(m.type, m.url))) {
+          curMedia = [{ url: it.url, type: it.video_type, label: it.label || '' }];
+        } else {
+          if (curMedia.length >= 3) curMedia = curMedia.slice(0, 2);
+          curMedia.push({ url: it.url, type: it.video_type, label: it.label || '' });
+        }
+        return { ...e, media: curMedia, video_url: curMedia[0].url, video_type: curMedia[0].type };
+      });
+      if (STATE.shiftExStatus[exId] !== 'new') STATE.shiftExStatus[exId] = 'updated';
+      closeModal();
+      stageOrSaveFaseExercises(faseId, list, 'Scatto agganciato all\'esercizio ✓');
+    }
+
+    function attachInboxToLibraryExercise(inboxId, libId) {
+      const it = (STATE.inboxMedia || []).find(x => x.id === inboxId);
+      const lib = (STATE.exerciseLibrary || []).find(x => x.id === libId);
+      if (!it || !lib) return;
+      if (isPendingVideo(it.url)) return showToast('Attendi la fine elaborazione Mac prima di salvare il video in Libreria.', true);
+
+      const isImgNew = it.media_kind === 'image' || isImageType(it.video_type, it.url);
+      let curMedia = (lib.media && lib.media.length) ? lib.media.map(m => ({ ...m })) : (lib.video_url ? [{ url: lib.video_url, type: lib.video_type, label: '' }] : []);
+      if (!isImgNew || curMedia.some(m => !isImageType(m.type, m.url))) {
+        curMedia = [{ url: it.url, type: it.video_type, label: it.label || '' }];
+      } else {
+        if (curMedia.length >= 3) curMedia = curMedia.slice(0, 2);
+        curMedia.push({ url: it.url, type: it.video_type, label: it.label || '' });
+      }
+      const payload = Object.assign({}, lib, {
+        media: curMedia,
+        video_url: curMedia[0].url,
+        video_type: curMedia[0].type
+      });
+      closeModal();
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(res => {
+          setSyncing(-1);
+          if (res && res.item) {
+            const idx = STATE.exerciseLibrary.findIndex(x => x.id === res.item.id);
+            if (idx >= 0) STATE.exerciseLibrary[idx] = res.item;
+          }
+          render();
+          showToast(`Media salvato in Libreria (${lib.titolo}) ✓`);
+        })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiSaveLibraryExercise(STATE.adminPin, payload);
+    }
+
+    function deleteInboxItem(itemId) {
+      if (itemId === 'ALL' && !confirm('Svuotare tutti gli scatti dal cassetto? (Le foto già agganciate alle schede non verranno toccate.)')) return;
+      if (itemId === 'ALL') {
+        STATE.inboxMedia = [];
+        STATE.inboxSelectedIds = [];
+      } else {
+        STATE.inboxMedia = (STATE.inboxMedia || []).filter(x => x.id !== itemId);
+        STATE.inboxSelectedIds = (STATE.inboxSelectedIds || []).filter(id => id !== itemId);
+      }
+      updateDesktopContextPanelInPlace();
+      if (document.getElementById('iphonePcInboxFeed')) renderIphoneToPcLiveFeed();
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(res => {
+          setSyncing(-1);
+          if (res && Array.isArray(res.items)) STATE.inboxMedia = res.items;
+          updateDesktopContextPanelInPlace();
+          if (document.getElementById('iphonePcInboxFeed')) renderIphoneToPcLiveFeed();
+        })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiDeleteInboxItem(STATE.adminPin, itemId, true);
+    }
+
+    async function handleDesktopInboxFileUpload(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      input.value = '';
+      const isImg = String(file.type || '').startsWith('image/');
+      if (isImg) {
+        const opt = await optimizeImageForUpload(file);
+        const fname = (file.name || 'foto').replace(/\.[^.]+$/, '') + '.jpg';
+        enqueueInboxPhotoUpload(opt.blob, fname, opt.isVertical, '', false);
+      } else {
+        await uploadInboxVideoFile(file, false);
+      }
+    }
+
+    /* ===========================
+       MODALITA IPHONE -> PC ("TELECAMERA RAPIDA PER DESKTOP")
+       =========================== */
+
+    function openIphoneToPcCaptureModal() {
+      openSheet('Telecamera per PC', `
+        <div class="space-y-3.5">
+          <p class="text-xs text-[#636366] leading-relaxed">Scatta foto o video di fila: salgono subito sul tuo Drive privato e compaiono da soli nel pannello <strong>Scatti</strong> sul PC dello studio.</p>
+
+          <!-- Etichetta rapida opzionale -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <span class="text-[10px] font-bold text-[#8E8E93] shrink-0">Etichetta:</span>
+            ${PHOTO_LABELS.map(lbl => `
+              <button type="button" onclick="STATE.inboxQuickLabel='${esc(lbl)}'; openIphoneToPcCaptureModal();"
+                class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold transition ${STATE.inboxQuickLabel === lbl ? 'bg-[#0D9488] text-white' : 'bg-[#F2F2F7] text-[#3C3C43]'}">${lbl || 'Nessuna'}</button>`).join('')}
+          </div>
+
+          <!-- 4 opzioni identiche a quelle dello studio (foto/video, con/senza pixelatura) -->
+          <div class="p-3.5 rounded-2xl bg-[#1C1C1E] text-white space-y-2.5">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-teal-300">Foto (invio istantaneo)</div>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl btn-glow-teal text-white text-xs font-extrabold cursor-pointer active:scale-[0.98]">
+                ${ICONS.camera}<span>Foto rapida</span>
+                <span class="text-[9px] font-medium opacity-85">Senza volto · 1 tap</span>
+                <input type="file" accept="image/*" class="hidden" onchange="handleInboxFastPhoto(this)" />
+              </label>
+              <label class="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-white/15 text-white text-xs font-extrabold cursor-pointer active:scale-[0.98]">
+                ${ICONS.blur}<span>Foto + Pixela</span>
+                <span class="text-[9px] font-medium text-slate-300">Auto volto + freccia</span>
+                <input type="file" accept="image/*" class="hidden" onchange="openPhotoEditorFromFile(this, 'inbox')" />
+              </label>
+            </div>
+
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 pt-1">Video (brevi 8-15s)</div>
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white/10 text-white text-xs font-bold cursor-pointer active:scale-[0.98]">
+                ${ICONS.video}<span>Video rapido</span>
+                <span class="text-[9px] font-medium text-slate-300">Senza pixelatura</span>
+                <input type="file" accept="video/*" class="hidden" onchange="handleInboxVideoUpload(this, false)" />
+              </label>
+              <label class="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white/10 text-white text-xs font-bold cursor-pointer active:scale-[0.98]">
+                ${ICONS.blur}<span>Video + Pixela</span>
+                <span class="text-[9px] font-medium text-slate-300">Coda Mac 720p</span>
+                <input type="file" accept="video/*" class="hidden" onchange="handleInboxVideoUpload(this, true)" />
+              </label>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-extrabold uppercase tracking-wider text-[#8E8E93]">Nel cassetto del PC</span>
+              <button type="button" onclick="refreshInboxMedia(false)" class="text-[11px] font-bold text-[#007AFF]">Aggiorna</button>
+            </div>
+            <div id="iphonePcInboxFeed" class="space-y-2"></div>
+          </div>
+        </div>`,
+        `<button type="button" onclick="closeModal()" class="w-full py-3 rounded-2xl bg-[#1C1C1E] text-white text-sm font-bold">Fatto</button>`);
+
+      renderIphoneToPcLiveFeed();
+      setTimeout(preloadMediaPipeFaceDetector, 350);
+    }
+
+    function renderIphoneToPcLiveFeed() {
+      const box = document.getElementById('iphonePcInboxFeed');
+      if (!box) return;
+      const live = STATE.inboxLiveUploads || [];
+      const saved = (STATE.inboxMedia || []).slice(0, 6);
+      if (!live.length && !saved.length) {
+        box.innerHTML = `<div class="p-4 rounded-2xl bg-[#F9F9FB] text-center text-xs text-[#8E8E93]">Nessuno scatto ancora inviato oggi.</div>`;
+        return;
+      }
+      box.innerHTML = `
+        ${live.map(u => `
+          <div class="p-2.5 rounded-2xl bg-teal-50 border border-teal-200 flex items-center gap-2.5">
+            <div class="w-10 h-10 rounded-xl overflow-hidden bg-slate-900 flex items-center justify-center shrink-0">
+              ${u.localUrl ? `<img src="${u.localUrl}" class="w-full h-full object-cover opacity-80" />` : `<span class="text-white">${ICONS.video}</span>`}
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-bold text-teal-950 truncate">${esc(u.title)}</div>
+              <div class="text-[10px] font-semibold text-teal-700">${esc(u.statusText)}</div>
+            </div>
+            <span class="w-4 h-4 border-2 border-[#0D9488] border-t-transparent rounded-full animate-spin shrink-0"></span>
+          </div>`).join('')}
+        ${saved.map(it => {
+          const isImg = it.media_kind === 'image' || isImageType(it.video_type, it.url);
+          const pending = isPendingVideo(it.url);
+          const cached = MEDIA_BLOB_CACHE[it.url];
+          const timeStr = it.created_at ? new Date(it.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
+          return `
+            <div class="p-2.5 rounded-2xl bg-[#F9F9FB] border border-black/[0.06] flex items-center gap-2.5">
+              <div class="w-10 h-10 rounded-xl overflow-hidden bg-[#F2F2F7] flex items-center justify-center shrink-0 text-[#0D9488]">
+                ${(cached && cached !== 'FALLBACK' && cached.blobUrl && isImg) ? `<img src="${cached.blobUrl}" class="w-full h-full object-cover" />` : (isImg ? ICONS.camera : ICONS.video)}
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-bold text-[#1C1C1E] truncate">${isImg ? 'Foto' : 'Video'}${it.label ? ' · ' + esc(it.label) : ''}</div>
+                <div class="text-[10px] ${pending ? 'text-amber-700 font-bold' : 'text-[#248A3D] font-bold'}">${pending ? 'In coda Mac · ' : 'Pronto sul PC ✓ · '}${esc(timeStr)}</div>
+              </div>
+              <button type="button" onclick="deleteInboxItem('${esc(it.id)}')" class="p-1.5 rounded-lg bg-red-50 text-red-600 shrink-0">${ICONS.trash}</button>
+            </div>`;
+        }).join('')}`;
+    }
+
+    async function handleInboxFastPhoto(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      input.value = '';
+      const opt = await optimizeImageForUpload(file);
+      const fname = (file.name || 'foto').replace(/\.[^.]+$/, '') + '.jpg';
+      enqueueInboxPhotoUpload(opt.blob, fname, opt.isVertical, STATE.inboxQuickLabel || '', false);
+    }
+
+    function enqueueInboxPhotoUpload(blob, fileName, isVertical, label, wasPixelated) {
+      const uid = 'inbup_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+      const localUrl = URL.createObjectURL(blob);
+      const liveEntry = {
+        uid: uid,
+        localUrl: localUrl,
+        title: `Foto${label ? ' · ' + label : ''}${wasPixelated ? ' (pixelata)' : ''}`,
+        statusText: `Invio al PC (${Math.round(blob.size / 1024)} KB)...`
+      };
+      STATE.inboxLiveUploads = [liveEntry, ...(STATE.inboxLiveUploads || [])];
+      renderIphoneToPcLiveFeed();
+
+      const reader = new FileReader();
+      reader.onerror = () => {
+        STATE.inboxLiveUploads = (STATE.inboxLiveUploads || []).filter(x => x.uid !== uid);
+        renderIphoneToPcLiveFeed();
+        showToast('Errore lettura foto.', true);
+      };
+      reader.onload = () => {
+        const base64 = String(reader.result).split(',')[1];
+        const safeName = wasPixelated ? fileName.replace(/\.jpg$/i, '_px.jpg') : fileName;
+        setSyncing(1);
+        gasRun()
+          .withSuccessHandler(res => {
+            setSyncing(-1);
+            STATE.inboxLiveUploads = (STATE.inboxLiveUploads || []).filter(x => x.uid !== uid);
+            if (res && res.item && res.item.url) {
+              MEDIA_BLOB_CACHE[res.item.url] = { blobUrl: localUrl, mediaKind: 'image' };
+            }
+            if (res && Array.isArray(res.items)) STATE.inboxMedia = res.items;
+            renderIphoneToPcLiveFeed();
+            updateDesktopContextPanelInPlace();
+            showToast('Foto inviata al PC ✓');
+          })
+          .withFailureHandler(err => {
+            setSyncing(-1);
+            STATE.inboxLiveUploads = (STATE.inboxLiveUploads || []).filter(x => x.uid !== uid);
+            renderIphoneToPcLiveFeed();
+            showToast('Errore invio foto: ' + err.message, true);
+          })
+          .apiUploadInboxMedia(STATE.adminPin, safeName, 'image/jpeg', base64, true, false, isVertical, label || '', '');
+      };
+      reader.readAsDataURL(blob);
+    }
+
+    async function handleInboxVideoUpload(input, pixelateFace) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      input.value = '';
+      await uploadInboxVideoFile(file, Boolean(pixelateFace));
+    }
+
+    async function uploadInboxVideoFile(file, pixelateFace) {
+      if (file.size > 28 * 1024 * 1024) {
+        return showToast('Video oltre 28 MB: registra una clip di 10-15 secondi.', true);
+      }
+      const uid = 'inbvid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
+      const willDirect = !pixelateFace && file.size <= 5.0 * 1024 * 1024;
+      const liveEntry = {
+        uid: uid,
+        localUrl: '',
+        title: `Video${pixelateFace ? ' + Pixela' : ''}`,
+        statusText: willDirect ? `Invio diretto al PC (${sizeMb} MB)...` : `Invio in coda Mac (${sizeMb} MB)...`
+      };
+      STATE.inboxLiveUploads = [liveEntry, ...(STATE.inboxLiveUploads || [])];
+      renderIphoneToPcLiveFeed();
+
+      const reader = new FileReader();
+      reader.onerror = () => {
+        STATE.inboxLiveUploads = (STATE.inboxLiveUploads || []).filter(x => x.uid !== uid);
+        renderIphoneToPcLiveFeed();
+        showToast('Errore lettura video.', true);
+      };
+      reader.onload = () => {
+        const base64 = String(reader.result).split(',')[1];
+        setSyncing(1);
+        gasRun()
+          .withSuccessHandler(res => {
+            setSyncing(-1);
+            STATE.inboxLiveUploads = (STATE.inboxLiveUploads || []).filter(x => x.uid !== uid);
+            if (res && Array.isArray(res.items)) STATE.inboxMedia = res.items;
+            renderIphoneToPcLiveFeed();
+            updateDesktopContextPanelInPlace();
+            showToast(res && res.queued ? 'Video in coda Mac → apparirà sul PC ✓' : 'Video pronto sul PC ✓');
+          })
+          .withFailureHandler(err => {
+            setSyncing(-1);
+            STATE.inboxLiveUploads = (STATE.inboxLiveUploads || []).filter(x => x.uid !== uid);
+            renderIphoneToPcLiveFeed();
+            showToast('Errore invio video: ' + err.message, true);
+          })
+          .apiUploadInboxMedia(
+            STATE.adminPin,
+            file.name || 'clip.mov',
+            file.type || 'video/mp4',
+            base64,
+            false,
+            Boolean(pixelateFace),
+            true,
+            STATE.inboxQuickLabel || '',
+            ''
+          );
+      };
+      reader.readAsDataURL(file);
+    }
+
+    /* ===========================
        TAB 1: MODALITA SALA & TURNI FLESSIBILI (v5.4)
        =========================== */
 
@@ -3298,6 +4148,9 @@
             <div class="space-y-2.5">
               <button onclick="openStartTurnModal()" class="w-full py-3.5 rounded-2xl bg-[#0D9488] text-white text-[15px] font-bold shadow-sm active:scale-[0.98] transition flex items-center justify-center gap-2">
                 ${ICONS.plus}<span>Apri turno (seleziona pazienti)</span>
+              </button>
+              <button onclick="openIphoneToPcCaptureModal()" class="lg:hidden w-full py-3 rounded-2xl bg-[#007AFF]/12 text-[#007AFF] border border-[#007AFF]/25 text-xs font-extrabold active:scale-[0.98] flex items-center justify-center gap-1.5">
+                ${ICONS.camera}<span>Telecamera per PC (invia foto/video)</span>
               </button>
               <button onclick="openLibraryPickerModal(null, true)" class="w-full py-2.5 rounded-xl bg-[#F2F2F7] text-[#3C3C43] text-xs font-bold active:bg-[#E5E5EA] flex items-center justify-center gap-1.5">
                 ${ICONS.book}<span>Gestisci Libreria Esercizi (${STATE.exerciseLibrary.length})</span>
@@ -3349,12 +4202,12 @@
       const dirtyPatientsInRoom = inRoom.filter(p => isPatientDirty(p.id));
       const bgUpCount = getPendingBgUploadCount();
       const selectedIsDirty = isPatientDirty(selected.id);
-      const extraBottomPad = inRoom.length > 0 ? 'pb-20' : '';
+      const extraBottomPad = inRoom.length > 0 ? 'pb-20 lg:pb-4' : '';
 
       return `
         <div class="${extraBottomPad}">
-          <!-- 1. Barra rapida pazienti del turno (1, 2, 3, 4+) -->
-          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 mb-2">
+          <!-- 1. Barra rapida pazienti del turno (solo mobile; su desktop è nella sidebar sinistra) -->
+          <div class="lg:hidden flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 mb-2">
             ${barList.map(p => {
               const t = computeTriage(p);
               const isSel = p.id === selected.id;
@@ -3467,7 +4320,7 @@
                 <p class="text-sm font-bold text-[#1C1C1E] mb-1">Nessun esercizio in Fase ${curFase.numero}</p>
                 <p class="text-xs text-[#8E8E93]">Usa <strong>+ Libreria</strong> per aggiungere più esercizi in 1 tap oppure <strong>Scatta nuovo</strong> per fotografarne uno al volo.</p>
               </div>` : `
-              <div class="space-y-2 mb-4">
+              <div class="grid grid-cols-1 xl:grid-cols-2 gap-2.5 mb-4">
                 ${activeEx.map((ex, idx) => {
                   const mediaTag = buildThumbTileHtml('stuThumb_' + ex.id, ex, idx + 1, true, window._pendingAdminThumbs);
                   const isDoneToday = Boolean(STATE.shiftCheckedEx[ex.id]);
@@ -3531,7 +4384,7 @@
 
         <!-- 5. Barra galleggiante "Salva e chiudi turno" (sempre pronta sopra la tab bar quando c'è almeno 1 paziente in sala) -->
         ${inRoom.length > 0 ? `
-          <div class="fixed left-0 right-0 z-20 px-4 pointer-events-none" style="bottom: calc(4.2rem + env(safe-area-inset-bottom, 0px));">
+          <div class="lg:hidden fixed left-0 right-0 z-20 px-4 pointer-events-none" style="bottom: calc(4.2rem + env(safe-area-inset-bottom, 0px));">
             <div class="max-w-lg mx-auto pointer-events-auto">
               <div class="floating-turn-bar rounded-full text-white pl-4 pr-2 py-2 flex items-center justify-between gap-3">
                 <div class="min-w-0">
@@ -4260,9 +5113,11 @@
        SCATTO RAPIDO "SCATTA E VAI" (UPLOAD IN BACKGROUND + SALVA IN LIBRERIA)
        =========================== */
 
-    function openQuickCaptureModal(faseId, replaceExId) {
+    function openQuickCaptureModal(faseId, replaceExId, prefillMediaArr) {
       STATE.isUploadingMedia = false;
-      STATE.editorMedia = [];
+      STATE.editorMedia = Array.isArray(prefillMediaArr)
+        ? prefillMediaArr.slice(0, 3).map(m => ({ url: String(m.url || ''), type: String(m.type || m.video_type || 'none'), label: String(m.label || '') }))
+        : [];
       STATE.replaceTarget = (faseId && replaceExId) ? { faseId: faseId, exId: replaceExId } : null;
       const repOldEx = replaceExId ? STATE.schedules.find(e => e.id === replaceExId) : null;
       revokeEditorPreview();
@@ -4858,7 +5713,7 @@
         </div>
 
         ${items.length === 0 ? `<div class="card rounded-3xl p-8 text-center text-xs text-slate-500">Nessun paziente in questa vista.</div>` : `
-          <div class="space-y-3">
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-3">
             ${items.map(({ patient, triage }) => {
               const last = triage.last;
               const noteLog = triage.logs.find(l => l.note && l.note.trim());
@@ -4931,7 +5786,7 @@
         </div>
 
         ${list.length === 0 ? `<div class="card rounded-3xl p-8 text-center text-xs text-slate-500">Nessun paziente in questo elenco.</div>` : `
-          <div class="space-y-2.5">
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
             ${list.map(p => {
               const sm = statusMeta(p.stato);
               const pPrc = getPatientPercorsi(p.id);
