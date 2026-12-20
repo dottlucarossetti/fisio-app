@@ -3,9 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#f2f2f7" />
+  <meta id="metaThemeColor" name="theme-color" content="#f2f2f7" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta id="metaStatusBar" name="apple-mobile-web-app-status-bar-style" content="default" />
+  <script>
+    (function(){
+      try {
+        var pref = localStorage.getItem('studio_rossetti_theme_v57') || 'auto';
+        var isDark = pref === 'dark' || (pref === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (isDark) {
+          document.documentElement.classList.add('dark');
+          var m = document.getElementById('metaThemeColor'); if (m) m.setAttribute('content', '#000000');
+          var s = document.getElementById('metaStatusBar'); if (s) s.setAttribute('content', 'black-translucent');
+        }
+      } catch(e) {}
+    })();
+  </script>
   <meta name="apple-mobile-web-app-title" content="Fisio Rossetti" />
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
@@ -20,16 +33,44 @@
   <style>
     :root {
       --ios-bg: #F2F2F7;
-      --ios-card: #FFFFFF;
-      --ios-sep: rgba(60, 60, 67, 0.10);
+      --ios-card: rgba(255, 255, 255, 0.94);
+      --ios-surface-2: #F9F9FB;
       --ios-fill: rgba(118, 118, 128, 0.12);
+      --ios-sep: rgba(60, 60, 67, 0.10);
+      --ios-glass-bg: rgba(255, 255, 255, 0.78);
+      --ios-glass-border: rgba(255, 255, 255, 0.65);
+      --ios-glass-rim: rgba(255, 255, 255, 0.85);
       --ios-teal: #0D9488;
+      --ios-teal-bright: #14B8A6;
       --ios-blue: #007AFF;
       --ios-green: #34C759;
       --ios-orange: #FF9500;
       --ios-red: #FF3B30;
       --ios-label: #1C1C1E;
       --ios-secondary: #8E8E93;
+      --ios-ring-track: rgba(118, 118, 128, 0.14);
+      --ios-chart-grid: rgba(60, 60, 67, 0.10);
+    }
+    html.dark {
+      --ios-bg: #000000;
+      --ios-card: #1C1C1E;
+      --ios-surface-2: #242426;
+      --ios-fill: rgba(118, 118, 128, 0.24);
+      --ios-sep: rgba(255, 255, 255, 0.10);
+      --ios-glass-bg: rgba(28, 28, 30, 0.78);
+      --ios-glass-border: rgba(255, 255, 255, 0.11);
+      --ios-glass-rim: rgba(255, 255, 255, 0.14);
+      --ios-teal: #2DD4BF;
+      --ios-teal-bright: #2DD4BF;
+      --ios-blue: #0A84FF;
+      --ios-green: #30D158;
+      --ios-orange: #FF9F0A;
+      --ios-red: #FF453A;
+      --ios-label: #F5F5F7;
+      --ios-secondary: #98989D;
+      --ios-ring-track: rgba(255, 255, 255, 0.12);
+      --ios-chart-grid: rgba(255, 255, 255, 0.10);
+      color-scheme: dark;
     }
     * { -webkit-tap-highlight-color: transparent; }
     body {
@@ -38,22 +79,54 @@
       color: var(--ios-label);
       -webkit-font-smoothing: antialiased;
       padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
+      transition: background-color 0.22s ease, color 0.22s ease;
     }
     .pt-safe { padding-top: max(0.75rem, env(safe-area-inset-top, 0px)); }
     .pb-safe { padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px)); }
     .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* iOS Liquid Glass & Elevated Bento Surfaces */
     .glass {
-      background: rgba(255, 255, 255, 0.84);
-      backdrop-filter: saturate(180%) blur(20px);
-      -webkit-backdrop-filter: saturate(180%) blur(20px);
+      background: var(--ios-glass-bg);
+      backdrop-filter: saturate(200%) blur(24px);
+      -webkit-backdrop-filter: saturate(200%) blur(24px);
+      box-shadow: inset 0 1px 0 var(--ios-glass-rim);
     }
     .card {
       background: var(--ios-card);
       border: 0.5px solid var(--ios-sep);
-      box-shadow: 0 2px 12px -2px rgba(0, 0, 0, 0.045), 0 1px 2px rgba(0, 0, 0, 0.02);
+      box-shadow: 0 4px 20px -4px rgba(0, 0, 0, 0.055), 0 1px 2px rgba(0, 0, 0, 0.025), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    }
+    html.dark .card {
+      box-shadow: 0 8px 28px -6px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    }
+    .btn-glow-teal {
+      background: linear-gradient(135deg, #14B8A6 0%, #0D9488 100%);
+      box-shadow: 0 8px 22px -6px rgba(13, 148, 136, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+    html.dark .btn-glow-teal {
+      background: linear-gradient(135deg, #2DD4BF 0%, #0D9488 100%);
+      color: #042F2E !important;
+      box-shadow: 0 8px 24px -6px rgba(45, 212, 191, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    }
+    .btn-glow-green {
+      background: linear-gradient(135deg, #34C759 0%, #16A34A 100%);
+      box-shadow: 0 8px 22px -6px rgba(52, 199, 89, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    }
+    .floating-turn-bar {
+      background: rgba(28, 28, 30, 0.88);
+      backdrop-filter: saturate(200%) blur(24px);
+      -webkit-backdrop-filter: saturate(200%) blur(24px);
+      border: 0.5px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    }
+    html.dark .floating-turn-bar {
+      background: rgba(44, 44, 46, 0.84);
+      border-color: rgba(255, 255, 255, 0.18);
+      box-shadow: 0 14px 36px -6px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.16);
     }
     .ios-seg-track {
-      background: rgba(118, 118, 128, 0.13);
+      background: var(--ios-fill);
       padding: 3px;
       border-radius: 13px;
     }
@@ -62,9 +135,141 @@
       color: #1C1C1E;
       box-shadow: 0 2px 6px rgba(0, 0, 0, 0.09), 0 0.5px 1px rgba(0, 0, 0, 0.04);
     }
+    html.dark .ios-seg-active {
+      background: #3A3A3C;
+      color: #FFFFFF;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
     .ios-ring-progress {
       transition: stroke-dashoffset 0.65s cubic-bezier(.22,1,.36,1), stroke 0.25s ease;
     }
+    .ring-glow { filter: drop-shadow(0 0 6px rgba(20, 184, 166, 0.32)); }
+    .ring-glow-blue { filter: drop-shadow(0 0 6px rgba(0, 122, 255, 0.32)); }
+    html.dark .ring-glow { filter: drop-shadow(0 0 9px rgba(45, 212, 191, 0.55)); }
+    html.dark .ring-glow-blue { filter: drop-shadow(0 0 9px rgba(10, 132, 255, 0.55)); }
+
+    /* Comprehensive OLED Dark Mode Overrides (excluding printable white .report-paper) */
+    html.dark .bg-white:not(.report-paper):not(.no-dark-invert),
+    html.dark .bg-white\/85:not(.report-paper),
+    html.dark .bg-white\/80:not(.report-paper),
+    html.dark .bg-white\/75:not(.report-paper),
+    html.dark .bg-white\/60:not(.report-paper) {
+      background-color: #1C1C1E !important;
+    }
+    html.dark .bg-\[\#F2F2F7\],
+    html.dark .bg-\[\#F9F9FB\],
+    html.dark .bg-slate-50,
+    html.dark .bg-slate-50\/80,
+    html.dark .bg-slate-50\/70,
+    html.dark .bg-slate-100,
+    html.dark .bg-black\/\[0\.06\] {
+      background-color: #2C2C2E !important;
+    }
+    html.dark .bg-\[\#E5E5EA\]\/80 { background-color: rgba(58, 58, 60, 0.9) !important; }
+    html.dark .text-\[\#1C1C1E\],
+    html.dark .text-slate-900,
+    html.dark .text-slate-800 {
+      color: #F5F5F7 !important;
+    }
+    html.dark .text-\[\#3C3C43\],
+    html.dark .text-slate-700 {
+      color: #E5E5EA !important;
+    }
+    html.dark .text-\[\#636366\],
+    html.dark .text-slate-600 {
+      color: #AEAEB2 !important;
+    }
+    html.dark .text-\[\#8E8E93\],
+    html.dark .text-slate-500,
+    html.dark .text-slate-400 {
+      color: #98989D !important;
+    }
+    html.dark .border-slate-200,
+    html.dark .border-slate-200\/80,
+    html.dark .border-slate-100,
+    html.dark .border-black\/\[0\.08\],
+    html.dark .border-black\/\[0\.06\],
+    html.dark .border-black\/\[0\.05\],
+    html.dark .border-black\/\[0\.04\],
+    html.dark .border-black\/\[0\.09\] {
+      border-color: rgba(255, 255, 255, 0.11) !important;
+    }
+    html.dark .divide-black\/\[0\.06\] > :not([hidden]) ~ :not([hidden]) {
+      border-color: rgba(255, 255, 255, 0.09) !important;
+    }
+    /* Semantic soft tints in Dark Mode */
+    html.dark .bg-teal-50, html.dark .bg-teal-50\/80, html.dark .bg-teal-50\/70, html.dark .bg-teal-50\/90, html.dark .bg-teal-50\/75 {
+      background-color: rgba(13, 148, 136, 0.18) !important;
+      border-color: rgba(45, 212, 191, 0.28) !important;
+    }
+    html.dark .text-teal-950, html.dark .text-teal-900, html.dark .text-teal-800, html.dark .text-teal-700, html.dark .text-\[\#0F766E\] {
+      color: #5EEAD4 !important;
+    }
+    html.dark .bg-emerald-50, html.dark .bg-emerald-50\/80, html.dark .bg-emerald-50\/70, html.dark .bg-emerald-50\/75, html.dark .bg-emerald-100\/70 {
+      background-color: rgba(52, 199, 89, 0.16) !important;
+      border-color: rgba(52, 199, 89, 0.30) !important;
+    }
+    html.dark .text-emerald-950, html.dark .text-emerald-900, html.dark .text-emerald-800, html.dark .text-emerald-700, html.dark .text-\[\#248A3D\] {
+      color: #6EE7B7 !important;
+    }
+    html.dark .bg-amber-50, html.dark .bg-amber-50\/90, html.dark .bg-amber-100 {
+      background-color: rgba(255, 159, 10, 0.16) !important;
+      border-color: rgba(255, 159, 10, 0.32) !important;
+    }
+    html.dark .text-amber-950, html.dark .text-amber-900, html.dark .text-amber-800 {
+      color: #FCD34D !important;
+    }
+    html.dark .bg-red-50, html.dark .bg-red-50\/75 {
+      background-color: rgba(255, 69, 58, 0.16) !important;
+      border-color: rgba(255, 69, 58, 0.32) !important;
+    }
+    html.dark .text-red-950, html.dark .text-red-900, html.dark .text-red-800, html.dark .text-red-700, html.dark .text-red-600 {
+      color: #FCA5A5 !important;
+    }
+    html.dark .bg-violet-50, html.dark .bg-violet-100 {
+      background-color: rgba(139, 92, 246, 0.18) !important;
+      border-color: rgba(167, 139, 250, 0.30) !important;
+    }
+    html.dark .text-violet-900, html.dark .text-violet-800, html.dark .text-violet-700 {
+      color: #C4B5FD !important;
+    }
+    html.dark .bg-indigo-50, html.dark .bg-indigo-50\/70 {
+      background-color: rgba(99, 102, 241, 0.18) !important;
+      border-color: rgba(129, 140, 248, 0.30) !important;
+    }
+    html.dark .text-indigo-950, html.dark .text-indigo-800 {
+      color: #A5B4FC !important;
+    }
+    html.dark .bg-sky-50, html.dark .bg-cyan-50 {
+      background-color: rgba(56, 189, 248, 0.16) !important;
+      border-color: rgba(56, 189, 248, 0.28) !important;
+    }
+    html.dark .text-sky-700, html.dark .text-sky-600, html.dark .text-cyan-800 {
+      color: #7DD3FC !important;
+    }
+    html.dark input, html.dark textarea, html.dark select {
+      color: #F5F5F7;
+    }
+    html.dark input::placeholder, html.dark textarea::placeholder {
+      color: #8E8E93;
+    }
+    html.dark .btn-dark-contrast {
+      background: linear-gradient(135deg, #F5F5F7 0%, #D1D1D6 100%) !important;
+      color: #1C1C1E !important;
+      box-shadow: 0 4px 14px -4px rgba(255, 255, 255, 0.22);
+    }
+    /* Keep Printable Clinical PDF Report strictly light paper even in Dark Mode */
+    .report-paper, .report-paper * {
+      color-scheme: light;
+    }
+    html.dark .report-paper { background-color: #FFFFFF !important; color: #0F172A !important; }
+    html.dark .report-paper .bg-slate-50, html.dark .report-paper .bg-\[\#F9F9FB\] { background-color: #F8FAFC !important; }
+    html.dark .report-paper .text-slate-900, html.dark .report-paper .text-slate-800 { color: #0F172A !important; }
+    html.dark .report-paper .text-slate-700, html.dark .report-paper .text-slate-600 { color: #334155 !important; }
+    html.dark .report-paper .text-slate-500, html.dark .report-paper .text-slate-400 { color: #64748B !important; }
+    html.dark .report-paper .text-teal-800, html.dark .report-paper .text-teal-700 { color: #0F766E !important; }
+    html.dark .report-paper .border-slate-200 { border-color: #E2E8F0 !important; }
+
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     .video-box { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000000; border-radius: 1.15rem; overflow: hidden; }
@@ -78,20 +283,25 @@
     .animate-sheet { animation: slideUp 0.26s cubic-bezier(.16,1,.3,1); }
     .animate-fade { animation: fadeIn 0.2s ease-out; }
     input[type="range"] { -webkit-appearance: none; appearance: none; height: 8px; border-radius: 999px; background: #E5E5EA; outline: none; }
+    html.dark input[type="range"] { background: #3A3A3C; }
     input[type="range"]::-webkit-slider-thumb {
       -webkit-appearance: none; appearance: none; width: 26px; height: 26px; border-radius: 999px;
-      background: #ffffff; border: 3.5px solid currentColor; box-shadow: 0 2px 8px rgba(0,0,0,0.18); cursor: pointer;
+      background: #ffffff; border: 3.5px solid currentColor; box-shadow: 0 2px 8px rgba(0,0,0,0.22); cursor: pointer;
     }
     .skeleton {
       background: linear-gradient(90deg, #E5E5EA 25%, #F2F2F7 50%, #E5E5EA 75%);
       background-size: 200% 100%;
       animation: shimmer 1.25s infinite linear;
     }
+    html.dark .skeleton {
+      background: linear-gradient(90deg, #1C1C1E 25%, #2C2C2E 50%, #1C1C1E 75%);
+      background-size: 200% 100%;
+    }
     @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
     .photo-canvas { touch-action: none; user-select: none; -webkit-user-select: none; }
     body.immersive-mode {
-      background: #000000;
-      color: #F8FAFC;
+      background: #000000 !important;
+      color: #F8FAFC !important;
       padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
     }
     @media print {
@@ -129,6 +339,7 @@
     const INITIAL_STUDIO_NAME = APP_CFG.STUDIO_NAME || 'Dott. Luca Rossetti - Fisioterapista';
     const PHOTO_LABELS = ['Partenza', 'Movimento', 'Arrivo', ''];
     const STORAGE_TTS_KEY = 'studio_rossetti_tts_v51';
+    const STORAGE_THEME_KEY = 'studio_rossetti_theme_v57';
     const PRESET_VC_FEEDBACK = [
       'Ottima esecuzione e controllo!',
       'Rallenta leggermente la fase di discesa',
@@ -229,7 +440,8 @@
       key: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 7a4 4 0 11-7.75 1.38L3 12.63V16h3v-2h2v-2h1.62A4 4 0 0115 7z"/></svg>',
       ban: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M5.64 5.64l12.72 12.72"/></svg>',
       swap: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>',
-      shield: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l7 4v6c0 5-3.5 9.5-7 10-3.5-.5-7-5-7-10V6l7-4z"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4"/></svg>'
+      shield: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l7 4v6c0 5-3.5 9.5-7 10-3.5-.5-7-5-7-10V6l7-4z"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4"/></svg>',
+      sun: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41"/></svg>'
     };
 
     const STATE = {
@@ -288,7 +500,8 @@
       libManageMode: false,
       shiftCheckedEx: {},
       shiftExStatus: {},
-      replaceTarget: null
+      replaceTarget: null,
+      themePref: 'auto'
     };
     const BG_UPLOADS = {};
 
@@ -306,6 +519,79 @@
     function safeStorageGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
     function safeStorageSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
     function safeStorageRemove(k) { try { localStorage.removeItem(k); } catch (e) {} }
+
+    /* ===========================
+       TEMA LIGHT / DARK / AUTO (iOS LIQUID GLASS)
+       =========================== */
+
+    function getThemePreference() {
+      const saved = safeStorageGet(STORAGE_THEME_KEY);
+      return (saved === 'light' || saved === 'dark' || saved === 'auto') ? saved : 'auto';
+    }
+
+    function isEffectiveDarkTheme() {
+      const pref = STATE.themePref || getThemePreference();
+      if (pref === 'dark') return true;
+      if (pref === 'light') return false;
+      return Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    }
+
+    function applyThemeToDocument() {
+      const dark = isEffectiveDarkTheme();
+      const immersive = document.body.classList.contains('immersive-mode');
+      document.documentElement.classList.toggle('dark', dark);
+      const metaTheme = document.getElementById('metaThemeColor');
+      if (metaTheme) metaTheme.setAttribute('content', (dark || immersive) ? '#000000' : '#F2F2F7');
+      const metaBar = document.getElementById('metaStatusBar');
+      if (metaBar) metaBar.setAttribute('content', (dark || immersive) ? 'black-translucent' : 'default');
+    }
+
+    function setThemePreference(pref, silentToast) {
+      const clean = (pref === 'light' || pref === 'dark' || pref === 'auto') ? pref : 'auto';
+      STATE.themePref = clean;
+      safeStorageSet(STORAGE_THEME_KEY, clean);
+      applyThemeToDocument();
+      render();
+      if (!silentToast) {
+        const lbl = clean === 'dark' ? 'Tema Scuro attivo' : (clean === 'light' ? 'Tema Chiaro attivo' : 'Tema Automatico (sistema)');
+        showToast(lbl);
+      }
+    }
+
+
+    function applyThemeFromSettings(pref) { setThemePreference(pref, true); openSettingsModal(); }
+    function applyThemeFromPatSec(pref) { setThemePreference(pref, true); openPatientSecurityModal(); }
+
+    function toggleLightDarkQuick() {
+      const next = isEffectiveDarkTheme() ? 'light' : 'dark';
+      setThemePreference(next, false);
+    }
+
+    function renderThemeSegmentedControl(onSelectExprPrefix) {
+      const cur = STATE.themePref || getThemePreference();
+      return `
+        <div class="ios-seg-track grid grid-cols-3 gap-1">
+          <button type="button" onclick="${onSelectExprPrefix}('auto')" class="py-2 rounded-[10px] text-xs font-bold transition ${cur === 'auto' ? 'ios-seg-active' : 'text-[#8E8E93]'}">Auto</button>
+          <button type="button" onclick="${onSelectExprPrefix}('light')" class="py-2 rounded-[10px] text-xs font-bold transition ${cur === 'light' ? 'ios-seg-active' : 'text-[#8E8E93]'}">Chiaro</button>
+          <button type="button" onclick="${onSelectExprPrefix}('dark')" class="py-2 rounded-[10px] text-xs font-bold transition ${cur === 'dark' ? 'ios-seg-active' : 'text-[#8E8E93]'}">Scuro</button>
+        </div>`;
+    }
+
+    function initThemeListener() {
+      STATE.themePref = getThemePreference();
+      applyThemeToDocument();
+      if (window.matchMedia) {
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onChange = () => {
+          if (STATE.themePref === 'auto') {
+            applyThemeToDocument();
+            if (STATE.mode === 'admin' || STATE.mode === 'patient') render();
+          }
+        };
+        if (mq.addEventListener) mq.addEventListener('change', onChange);
+        else if (mq.addListener) mq.addListener(onChange);
+      }
+    }
 
     /* ===========================
        PWA TRANSPORT (fetch -> GAS doPost) + SERVICE WORKER + ONESIGNAL v16
@@ -659,6 +945,7 @@
     }
 
     function init() {
+      initThemeListener();
       registerPwaServiceWorker();
       safeStorageRemove(STORAGE_LEGACY_ADMIN_KEY);
       STATE.a2hsDismissed = safeStorageGet(STORAGE_A2HS_KEY) === '1';
@@ -1607,12 +1894,18 @@
         <span class="font-bold ${p.symVal >= 6 ? 'text-red-600' : (p.symVal >= 4 ? 'text-amber-600' : 'text-emerald-600')} tabular-nums">Sintomi ${p.symVal}/10</span>`;
     }
 
-    function renderDualSvgChart(points, capLabel) {
-      if (!points || points.length === 0) return '<div class="py-10 text-center text-xs text-slate-400 bg-[#F2F2F7] rounded-2xl">Nessuna misurazione ancora registrata.</div>';
+    function renderDualSvgChart(points, capLabel, compactEmbedded) {
+      if (!points || points.length === 0) {
+        return '<div class="py-8 text-center text-xs text-[#8E8E93] bg-[#F2F2F7] rounded-2xl">Registra la prima sessione o misura per vedere il grafico.</div>';
+      }
       const cid = 'ch_' + Math.random().toString(36).slice(2, 8);
       CHART_INSPECT_STORE[cid] = { points: points, capLabel: capLabel };
+      const dark = isEffectiveDarkTheme();
+      const dotStroke = dark ? '#1C1C1E' : '#FFFFFF';
+      const gridStroke = dark ? 'rgba(255,255,255,0.10)' : 'rgba(60,60,67,0.10)';
+      const tealStroke = dark ? '#2DD4BF' : '#0D9488';
 
-      const W = 330, H = 172, padL = 28, padR = 26, padT = 18, padB = 26;
+      const W = 330, H = compactEmbedded ? 148 : 172, padL = 26, padR = 24, padT = 16, padB = 24;
       const plotW = W - padL - padR, plotH = H - padT - padB;
       const maxCap = Math.max(10, ...points.map(p => Number(p.capVal) || 0)) * 1.12;
       const stepX = points.length > 1 ? plotW / (points.length - 1) : 0;
@@ -1627,58 +1920,82 @@
       const capAreaPath = points.length > 1
         ? `${capPath} L ${capPts[capPts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${capPts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
         : '';
+      const symAreaPath = points.length > 1
+        ? `${symPath} L ${symPts[symPts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${symPts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
+        : '';
 
       return `
-        <div class="bg-[#F9F9FB] rounded-2xl border border-black/[0.06] p-3">
-          <div class="flex items-center justify-between gap-2 mb-1 min-h-[22px]">
+        <div class="${compactEmbedded ? '' : 'bg-[#F9F9FB] rounded-2xl border border-black/[0.06] p-3'}">
+          <div class="flex items-center justify-between gap-2 mb-1 min-h-[20px]">
             <div class="flex items-center gap-3 text-[10px] font-bold">
-              <span class="inline-flex items-center gap-1 text-[#0D9488]"><span class="w-2.5 h-2.5 rounded-full bg-[#0D9488]"></span>${esc(capLabel)}</span>
+              <span class="inline-flex items-center gap-1 text-[#0D9488]"><span class="w-2.5 h-2.5 rounded-full" style="background:${tealStroke}"></span>${esc(capLabel)}</span>
               <span class="inline-flex items-center gap-1 text-[#FF9500]"><span class="w-2.5 h-2.5 rounded-full bg-[#FF9500]"></span>Sintomi</span>
             </div>
             <div id="${cid}_tip" class="hidden px-2 py-0.5 rounded-full bg-white border border-black/[0.08] text-[10px] shadow-sm flex items-center gap-1.5"></div>
           </div>
-          <svg viewBox="0 0 ${W} ${H}" class="w-full h-44 overflow-visible">
+          <svg viewBox="0 0 ${W} ${H}" class="w-full ${compactEmbedded ? 'h-36' : 'h-44'} overflow-visible">
             <defs>
               <linearGradient id="${cid}_grad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#0D9488" stop-opacity="0.22"/>
-                <stop offset="100%" stop-color="#0D9488" stop-opacity="0.01"/>
+                <stop offset="0%" stop-color="${tealStroke}" stop-opacity="${dark ? '0.32' : '0.24'}"/>
+                <stop offset="100%" stop-color="${tealStroke}" stop-opacity="0.01"/>
+              </linearGradient>
+              <linearGradient id="${cid}_sgrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#FF9500" stop-opacity="${dark ? '0.18' : '0.14'}"/>
+                <stop offset="100%" stop-color="#FF9500" stop-opacity="0.00"/>
+              </linearGradient>
+              <linearGradient id="${cid}_line" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#06B6D4"/>
+                <stop offset="100%" stop-color="${tealStroke}"/>
               </linearGradient>
             </defs>
             ${[0, 5, 10].map(v => `
-              <line x1="${padL}" y1="${ySym(v)}" x2="${W - padR}" y2="${ySym(v)}" stroke="rgba(60,60,67,0.10)" stroke-dasharray="3 3" />
-              <text x="${W - padR + 6}" y="${ySym(v) + 3}" font-size="9" font-weight="600" fill="#FF9500">${v}</text>`).join('')}
-            <text x="2" y="${padT + 4}" font-size="8.5" font-weight="700" fill="#0D9488">${Math.round(maxCap)}</text>
-            <text x="2" y="${padT + plotH}" font-size="8.5" font-weight="700" fill="#0D9488">0</text>
+              <line x1="${padL}" y1="${ySym(v)}" x2="${W - padR}" y2="${ySym(v)}" stroke="${gridStroke}" stroke-dasharray="3 3" />
+              <text x="${W - padR + 5}" y="${ySym(v) + 3}" font-size="8.5" font-weight="600" fill="#FF9500">${v}</text>`).join('')}
+            <text x="1" y="${padT + 4}" font-size="8.5" font-weight="700" fill="${tealStroke}">${Math.round(maxCap)}</text>
+            <text x="1" y="${padT + plotH}" font-size="8.5" font-weight="700" fill="${tealStroke}">0</text>
+            ${symAreaPath ? `<path d="${symAreaPath}" fill="url(#${cid}_sgrad)" />` : ''}
             ${capAreaPath ? `<path d="${capAreaPath}" fill="url(#${cid}_grad)" />` : ''}
-            ${points.length > 1 ? `<path d="${capPath}" fill="none" stroke="#0D9488" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+            ${points.length > 1 ? `<path d="${capPath}" fill="none" stroke="url(#${cid}_line)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" class="ring-glow" />` : ''}
             ${points.length > 1 ? `<path d="${symPath}" fill="none" stroke="#FF9500" stroke-width="2.2" stroke-dasharray="5 3.5" stroke-linecap="round" stroke-linejoin="round" />` : ''}
             ${points.map((p, i) => `
               <g style="cursor:pointer" onclick="inspectChartPoint('${cid}', ${i})">
                 <circle cx="${xFor(i)}" cy="${yCap(p.capVal)}" r="12" fill="transparent" />
-                <circle cx="${xFor(i)}" cy="${yCap(p.capVal)}" r="4.5" fill="#0D9488" stroke="#FFFFFF" stroke-width="2" />
-                <circle cx="${xFor(i)}" cy="${ySym(p.symVal)}" r="3.8" fill="${p.isRed ? '#FF3B30' : '#FF9500'}" stroke="#FFFFFF" stroke-width="1.8" />
+                <circle cx="${xFor(i)}" cy="${yCap(p.capVal)}" r="${i === points.length - 1 ? 5.2 : 4.2}" fill="${tealStroke}" stroke="${dotStroke}" stroke-width="2" />
+                <circle cx="${xFor(i)}" cy="${ySym(p.symVal)}" r="3.6" fill="${p.isRed ? '#FF3B30' : '#FF9500'}" stroke="${dotStroke}" stroke-width="1.8" />
               </g>
-              ${(i === 0 || i === points.length - 1 || points.length <= 5) ? `<text x="${xFor(i)}" y="${H - 6}" text-anchor="middle" font-size="8.5" font-weight="600" fill="#8E8E93">${formatDateShort(p.dateIso)}</text>` : ''}`).join('')}
+              ${(i === 0 || i === points.length - 1 || points.length <= 5) ? `<text x="${xFor(i)}" y="${H - 5}" text-anchor="middle" font-size="8.5" font-weight="600" fill="#8E8E93">${formatDateShort(p.dateIso)}</text>` : ''}`).join('')}
           </svg>
-          <div class="text-[10px] text-[#8E8E93] text-center mt-0.5 no-print">Tocca un punto sul grafico per i dettagli</div>
+          ${compactEmbedded ? '' : '<div class="text-[10px] text-[#8E8E93] text-center mt-0.5 no-print">Tocca un punto sul grafico per i dettagli</div>'}
         </div>`;
     }
 
     function renderActivityRingSvg(pct, color, valueText, subText, size) {
-      const s = size || 92;
-      const cx = s / 2, r = (s / 2) - 9;
+      const s = size || 96;
+      const cx = s / 2, r = (s / 2) - 9.5;
       const circ = 2 * Math.PI * r;
-      const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+      const clamped = Math.max(4, Math.min(100, Number(pct) || 0));
       const offset = circ * (1 - clamped / 100);
+      const gid = 'rg_' + Math.random().toString(36).slice(2, 8);
+      let c1 = '#2DD4BF', c2 = '#0D9488', glowCls = 'ring-glow';
+      if (color === '#007AFF') { c1 = '#38BDF8'; c2 = '#007AFF'; glowCls = 'ring-glow-blue'; }
+      else if (color === '#34C759') { c1 = '#4ADE80'; c2 = '#16A34A'; glowCls = 'ring-glow'; }
+      else if (color === '#5856D6') { c1 = '#A78BFA'; c2 = '#5856D6'; glowCls = 'ring-glow-blue'; }
+      const trackStroke = isEffectiveDarkTheme() ? 'rgba(255,255,255,0.12)' : 'rgba(118,118,128,0.14)';
       return `
         <div class="relative inline-flex items-center justify-center" style="width:${s}px;height:${s}px;">
-          <svg width="${s}" height="${s}" class="-rotate-90">
-            <circle cx="${cx}" cy="${cx}" r="${r}" stroke="rgba(118,118,128,0.14)" stroke-width="8.5" fill="none" />
-            <circle cx="${cx}" cy="${cx}" r="${r}" stroke="${color}" stroke-width="8.5" fill="none"
-              stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" stroke-linecap="round" class="ios-ring-progress" />
+          <svg width="${s}" height="${s}" class="-rotate-90 overflow-visible">
+            <defs>
+              <linearGradient id="${gid}" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="${c1}"/>
+                <stop offset="100%" stop-color="${c2}"/>
+              </linearGradient>
+            </defs>
+            <circle cx="${cx}" cy="${cx}" r="${r}" stroke="${trackStroke}" stroke-width="9.5" fill="none" />
+            <circle cx="${cx}" cy="${cx}" r="${r}" stroke="url(#${gid})" stroke-width="9.5" fill="none"
+              stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" stroke-linecap="round" class="ios-ring-progress ${glowCls}" />
           </svg>
           <div class="absolute inset-0 flex flex-col items-center justify-center text-center leading-tight px-1">
-            <span class="text-base font-extrabold text-[#1C1C1E] tabular-nums tracking-tight">${esc(valueText)}</span>
+            <span class="text-[17px] font-extrabold text-[#1C1C1E] tabular-nums tracking-tight">${esc(valueText)}</span>
             ${subText ? `<span class="text-[10px] font-semibold text-[#8E8E93] mt-0.5">${esc(subText)}</span>` : ''}
           </div>
         </div>`;
@@ -2556,6 +2873,7 @@
     function render() {
       const isImmersive = STATE.mode === 'patient' && STATE.session && STATE.session.step === 'play';
       document.body.classList.toggle('immersive-mode', Boolean(isImmersive));
+      applyThemeToDocument();
       if (STATE.mode === 'admin_gate') return renderAdminGate();
       if (STATE.mode === 'admin') return renderAdminApp();
       if (STATE.mode === 'patient_gate') return renderPatientGate();
@@ -2570,7 +2888,7 @@
             <div class="w-14 h-14 rounded-[18px] overflow-hidden shadow-md mb-5 border border-black/[0.06] bg-gradient-to-br from-[#0D9488] to-[#0F766E] text-white flex items-center justify-center font-extrabold text-lg">
               <img src="./icons/icon-192.png" alt="LR" class="w-full h-full object-cover" onerror="this.style.display='none'" />
             </div>
-            <div class="text-[11px] font-bold uppercase tracking-widest text-[#0D9488] mb-1">Studio 5.6</div>
+            <div class="text-[11px] font-bold uppercase tracking-widest text-[#0D9488] mb-1">Studio 5.7</div>
             <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1C1E] mb-1">${esc(STATE.studioName)}</h1>
             <p class="text-xs text-[#8E8E93] mb-6 leading-relaxed">Pazienti, percorsi clinici, fasi progressive ed esercizi domiciliari.</p>
             <input id="adminPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="PIN studio"
@@ -2922,13 +3240,14 @@
       document.getElementById('app').innerHTML = `
         <header class="sticky top-0 z-30 glass border-b border-black/[0.08] px-4 pt-safe pb-3 flex items-center justify-between">
           <div class="min-w-0">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Studio 5.6 · ${esc(formatTodayHeaderDate())}</div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Studio 5.7 · ${esc(formatTodayHeaderDate())}</div>
             <h1 class="text-[17px] font-extrabold tracking-tight text-[#1C1C1E] truncate">${esc(STATE.studioName)}</h1>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="toggleLightDarkQuick()" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95 transition" title="Cambia tema Chiaro/Scuro">${isEffectiveDarkTheme() ? ICONS.sun : ICONS.moon}</button>
             <button onclick="refreshStudio(false)" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95" title="Aggiorna">${ICONS.refresh}</button>
             <button onclick="openSettingsModal()" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95" title="Impostazioni">${ICONS.settings}</button>
-            <button onclick="openPatientModal(null)" class="flex items-center gap-1 px-3.5 h-9 rounded-full bg-[#0D9488] text-white text-xs font-bold shadow-sm active:scale-95">${ICONS.plus}<span>Paziente</span></button>
+            <button onclick="openPatientModal(null)" class="flex items-center gap-1 px-3.5 h-9 rounded-full btn-glow-teal text-white text-xs font-extrabold active:scale-95">${ICONS.plus}<span>Paziente</span></button>
           </div>
         </header>
 
@@ -3043,7 +3362,7 @@
               const notInRoom = p.stato !== 'in_studio';
               const prog = getShiftProgressForPatient(p.id);
               return `
-                <button onclick="selectPatient('${esc(p.id)}')" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition active:scale-95 ${isSel ? 'bg-[#1C1C1E] text-white border-[#1C1C1E] shadow-sm' : 'bg-white text-[#1C1C1E] border-black/[0.08]'}">
+                <button onclick="selectPatient('${esc(p.id)}')" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition active:scale-95 ${isSel ? (isEffectiveDarkTheme() ? 'btn-glow-teal text-[#042F2E] border-transparent' : 'bg-[#1C1C1E] text-white border-[#1C1C1E] shadow-sm') : 'bg-white text-[#1C1C1E] border-black/[0.08]'}">
                   <span class="relative w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-extrabold ${isSel ? 'bg-[#0D9488] text-white' : 'bg-[#F2F2F7] text-[#3C3C43]'}">
                     ${esc(initials(p.nome))}
                     <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ${isSel ? 'ring-[#1C1C1E]' : 'ring-white'} ${t.dot}"></span>
@@ -3115,13 +3434,13 @@
                 <button type="button" onclick="activatePhase('${esc(curFase.id)}')" class="shrink-0 px-3 py-1 rounded-xl bg-amber-900 text-white text-[11px] font-bold">Rendi attiva</button>
               </div>` : ''}
 
-            <div class="grid grid-cols-2 gap-2 mb-3">
+            <div class="grid grid-cols-2 gap-2 mb-3.5">
               <button type="button" onclick="openLibraryPickerModal('${esc(curFase.id)}', false)"
-                class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#0D9488] text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition">
+                class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-2xl btn-glow-teal text-white text-xs font-extrabold active:scale-[0.98] transition">
                 ${ICONS.book}<span>+ Libreria</span>
               </button>
               <button type="button" onclick="openQuickCaptureModal('${esc(curFase.id)}')"
-                class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#1C1C1E] text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition">
+                class="btn-dark-contrast flex items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#1C1C1E] text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition">
                 ${ICONS.camera}<span>Scatta nuovo</span>
               </button>
             </div>
@@ -3214,7 +3533,7 @@
         ${inRoom.length > 0 ? `
           <div class="fixed left-0 right-0 z-20 px-4 pointer-events-none" style="bottom: calc(4.2rem + env(safe-area-inset-bottom, 0px));">
             <div class="max-w-lg mx-auto pointer-events-auto">
-              <div class="rounded-2xl bg-[#1C1C1E]/95 backdrop-blur-md text-white px-3.5 py-2.5 shadow-xl border border-white/10 flex items-center justify-between gap-3">
+              <div class="floating-turn-bar rounded-full text-white pl-4 pr-2 py-2 flex items-center justify-between gap-3">
                 <div class="min-w-0">
                   <div class="text-[11px] font-extrabold text-white truncate">
                     Turno: ${inRoom.length} pazient${inRoom.length === 1 ? 'e' : 'i'}${dirtyPatientsInRoom.length > 0 ? ` · ${dirtyPatientsInRoom.length} modificat${dirtyPatientsInRoom.length === 1 ? 'o' : 'i'}` : ''}
@@ -3223,7 +3542,7 @@
                     ${bgUpCount > 0 ? `Upload foto in corso (${bgUpCount})...` : (dirtyPatientsInRoom.length > 0 ? 'Bozza salvata sul telefono' : 'Pronto a chiudere la seduta')}
                   </div>
                 </div>
-                <button type="button" onclick="openCloseTurnModal()" class="shrink-0 px-3.5 py-2 rounded-xl bg-[#0D9488] text-white text-xs font-extrabold shadow-sm active:scale-95">
+                <button type="button" onclick="openCloseTurnModal()" class="shrink-0 px-4 py-2 rounded-full btn-glow-teal text-white text-xs font-extrabold active:scale-95">
                   Chiudi turno ✓
                 </button>
               </div>
@@ -6029,6 +6348,13 @@
       const defaultPwa = c.pwa_url || (!isInsideGasIframe() ? (window.location.origin + window.location.pathname) : '');
       openSheet('Impostazioni Studio', `
         <div class="space-y-4">
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-slate-800">Aspetto App (Light / Dark)</span>
+              <span class="text-[10px] font-bold text-slate-500">${STATE.themePref === 'auto' ? 'Segue il telefono' : (STATE.themePref === 'dark' ? 'Scuro OLED' : 'Chiaro')}</span>
+            </div>
+            ${renderThemeSegmentedControl('applyThemeFromSettings')}
+          </div>
           <div><label class="block text-xs font-bold text-slate-600 mb-1.5">Intestazione Studio</label><input id="cfgName" value="${esc(c.studio_name || '')}" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm" /></div>
           <div><label class="block text-xs font-bold text-slate-600 mb-1.5">Tuo WhatsApp studio (con 39, senza +)</label><input id="cfgWa" value="${esc(c.therapist_whatsapp || '')}" placeholder="es. 393331234567" inputmode="tel" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm" /></div>
 
@@ -6446,6 +6772,13 @@
       const isCustom = Boolean(p.pin_custom);
       openSheet('Sicurezza e PIN', `
         <div class="space-y-4">
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-slate-800">Aspetto App (Light / Dark)</span>
+              <span class="text-[10px] font-bold text-slate-500">${STATE.themePref === 'auto' ? 'Automatico' : (STATE.themePref === 'dark' ? 'Scuro' : 'Chiaro')}</span>
+            </div>
+            ${renderThemeSegmentedControl('applyThemeFromPatSec')}
+          </div>
           <div class="p-3.5 rounded-2xl bg-teal-50/70 border border-teal-200/80 text-xs text-teal-950 leading-relaxed">
             ${isCustom
               ? 'Stai usando un <strong>PIN personale</strong> (protetto e non visibile a nessuno). Puoi cambiarlo quando vuoi qui sotto.'
@@ -6829,65 +7162,153 @@
           const todayRingVal = dayState.kind === 'done_today' ? 'Fatto' : (dayState.kind === 'rest_day' ? 'Riposo' : `~${estMin}m`);
           const todayRingSub = dayState.kind === 'done_today' ? 'oggi ✓' : (dayState.kind === 'rest_day' ? 'recupero' : `${prc.exercises.length} es.`);
 
-          const ringsCard = prc.exercises.length > 0 ? `
-            <div class="card rounded-[22px] p-4 mb-3.5">
-              <div class="flex items-center justify-between mb-3">
-                <div>
-                  <div class="text-[11px] font-bold uppercase tracking-wider text-[#0D9488]">Fase ${fase.numero} · ${esc(freqMeta.short)}</div>
-                  <div class="text-[15px] font-extrabold text-[#1C1C1E] tracking-tight leading-snug">${showPrcTitle ? esc(prc.titolo) : esc(fase.titolo)}</div>
+          // Preparazione dati grafico integrato in Home (primo Benchmark se misurato, altrimenti ultime sessioni)
+          let homeChartPts = [];
+          let homeChartCapLbl = 'Durata (min)';
+          const firstBm = bms[0] || null;
+          if (firstBm) {
+            const bmSeries = (prc.benchmarkLogs || [])
+              .filter(x => x.benchmark_id === firstBm.id)
+              .slice().sort((a, b) => a.date_iso.localeCompare(b.date_iso))
+              .slice(-10);
+            if (bmSeries.length > 0) {
+              homeChartCapLbl = `${firstBm.nome} (${firstBm.unita})`;
+              homeChartPts = bmSeries.map(x => ({ dateIso: x.date_iso, capVal: x.valore, symVal: x.sintomi, isRed: x.sintomi >= 7 }));
+            }
+          }
+          if (homeChartPts.length === 0 && (prc.recentLogs || []).length > 0) {
+            homeChartPts = (prc.recentLogs || []).slice(0, 10).reverse().map(l => ({
+              dateIso: l.date_iso,
+              capVal: Math.max(0.5, Math.round((l.duration_sec / 60) * 10) / 10),
+              symVal: l.post_pain,
+              isRed: l.has_red
+            }));
+          }
+
+          let heroActionHtml = '';
+          if (dayState.kind === 'done_today') {
+            heroActionHtml = `
+              <div class="mt-4 pt-3.5 border-t border-black/[0.06] flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-xs font-extrabold text-[#248A3D] flex items-center gap-1">${ICONS.check}<span>Completato oggi</span></div>
+                  <div class="text-[11px] text-[#8E8E93]">Prossima: <strong class="text-[#1C1C1E]">${esc(dayState.nextText)}</strong></div>
                 </div>
-                <button onclick="openReminderModal()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold active:scale-95">
+                <button onclick="startPatientSession(false)" class="shrink-0 px-3.5 py-2 rounded-full bg-[#F2F2F7] text-[#007AFF] text-xs font-bold active:scale-95">Extra ›</button>
+              </div>`;
+          } else if (dayState.kind === 'rest_day') {
+            heroActionHtml = `
+              <div class="mt-4 pt-3.5 border-t border-black/[0.06] space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-xs font-extrabold text-[#5856D6] flex items-center gap-1">${ICONS.moon}<span>Giorno di recupero</span></div>
+                  <span class="text-[11px] text-[#8E8E93]">Prossima: <strong class="text-[#1C1C1E]">${esc(dayState.nextText)}</strong></span>
+                </div>
+                <button onclick="startPatientSession(true)" class="w-full py-2.5 rounded-2xl bg-[#F2F2F7] text-[#007AFF] text-xs font-bold active:scale-[0.98] transition">Fai una mini-sessione leggera (~2m) ›</button>
+              </div>`;
+          } else {
+            heroActionHtml = `
+              <div class="mt-4 space-y-2">
+                <button onclick="startPatientSession(false)" class="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl btn-glow-teal text-white font-extrabold text-[15px] active:scale-[0.98] transition">
+                  ${ICONS.play}<span>Inizia sessione (~${estMin}m)</span>
+                </button>
+                ${prc.exercises.length > 1 ? `
+                  <button onclick="startPatientSession(true)" class="w-full py-2.5 rounded-xl bg-[#F2F2F7] text-[#3C3C43] text-xs font-bold flex items-center justify-center gap-1.5 active:scale-[0.98] transition">
+                    ${ICONS.spark}<span>Poco tempo? Mini-sessione (~2 min)</span>
+                  </button>` : ''}
+              </div>`;
+          }
+
+          const heroRingsCard = prc.exercises.length > 0 ? `
+            <div class="card rounded-[26px] p-4 mb-3.5">
+              <div class="flex items-center justify-between mb-3">
+                <div class="min-w-0">
+                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#0D9488]">Fase ${fase.numero} · ${esc(freqMeta.short)}</div>
+                  <div class="text-[16px] font-extrabold text-[#1C1C1E] tracking-tight leading-snug truncate">${showPrcTitle ? esc(prc.titolo) : esc(fase.titolo)}</div>
+                </div>
+                <button onclick="openReminderModal()" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold active:scale-95">
                   ${ICONS.bell}<span>Avvisi</span>
                 </button>
               </div>
               <div class="grid grid-cols-2 gap-3 py-1">
                 <div class="flex flex-col items-center bg-[#F9F9FB] rounded-2xl py-3 px-2 border border-black/[0.04]">
-                  ${renderActivityRingSvg(weekPct, '#007AFF', `${weekPct}%`, `${prc.weeklyCount} di ${goalSess}`, 96)}
+                  ${renderActivityRingSvg(weekPct, '#007AFF', `${weekPct}%`, `${prc.weeklyCount} di ${goalSess}`, 100)}
                   <span class="text-[11px] font-bold text-[#1C1C1E] mt-2">Settimana</span>
                 </div>
                 <div class="flex flex-col items-center bg-[#F9F9FB] rounded-2xl py-3 px-2 border border-black/[0.04]">
-                  ${renderActivityRingSvg(todayRingPct, todayRingColor, todayRingVal, todayRingSub, 96)}
-                  <span class="text-[11px] font-bold text-[#1C1C1E] mt-2">Sessione oggi</span>
+                  ${renderActivityRingSvg(todayRingPct, todayRingColor, todayRingVal, todayRingSub, 100)}
+                  <span class="text-[11px] font-bold text-[#1C1C1E] mt-2">Oggi</span>
                 </div>
               </div>
+              ${heroActionHtml}
               ${prc.obiettivo_clinico ? `<div class="mt-3 pt-2.5 border-t border-black/[0.06] text-[11px] text-[#636366]"><strong class="text-[#1C1C1E]">Obiettivo:</strong> ${esc(prc.obiettivo_clinico)}</div>` : ''}
-            </div>` : '';
+            </div>` : `
+            <div class="card rounded-[26px] p-6 text-center mb-3.5">
+              <h2 class="text-base font-extrabold text-[#1C1C1E] mb-1">${showPrcTitle ? esc(prc.titolo) : 'Percorso in preparazione'}</h2>
+              <p class="text-xs text-[#8E8E93]">Il Dott. Rossetti sta preparando gli esercizi della Fase ${fase.numero}.</p>
+            </div>`;
 
-          let heroCard = '';
-          if (prc.exercises.length === 0) {
-            heroCard = `
-              <div class="card rounded-[22px] p-6 text-center mb-3.5">
-                <h2 class="text-base font-extrabold text-[#1C1C1E] mb-1">${showPrcTitle ? esc(prc.titolo) : 'Percorso in preparazione'}</h2>
-                <p class="text-xs text-[#8E8E93]">Il Dott. Rossetti sta preparando gli esercizi della Fase ${fase.numero}.</p>
+          // Bento Grid 2 colonne: Benchmark principale + Check-in 24h (o Riepilogo settimanale)
+          const bmBentoCard = firstBm ? (() => {
+            const bmSeries = (prc.benchmarkLogs || []).filter(x => x.benchmark_id === firstBm.id).sort((a, b) => b.date_iso.localeCompare(a.date_iso));
+            const lastBm = bmSeries[0] || null;
+            const prevBm = bmSeries[1] || null;
+            const diffBm = (lastBm && prevBm) ? Math.round((lastBm.valore - prevBm.valore) * 10) / 10 : null;
+            return `
+              <div class="card rounded-[22px] p-3.5 flex flex-col justify-between">
+                <div>
+                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#248A3D] truncate">${esc(firstBm.nome)}</div>
+                  <div class="text-lg font-extrabold text-[#1C1C1E] tabular-nums mt-1 leading-tight">
+                    ${lastBm ? esc(formatBmVal(lastBm.valore, firstBm.unita)) : 'Da misurare'}
+                    ${diffBm !== null && diffBm !== 0 ? `<span class="text-xs font-extrabold ${diffBm > 0 ? 'text-[#34C759]' : 'text-[#FF9500]'} ml-1">${diffBm > 0 ? '+' + diffBm : diffBm}</span>` : ''}
+                  </div>
+                  <div class="text-[10px] text-[#8E8E93] mt-0.5">${lastBm ? `Sintomi ${lastBm.sintomi}/10` : 'Punto di partenza'}</div>
+                </div>
+                <button onclick="openLogBenchmarkModal('', '${esc(prc.id)}', '${esc(firstBm.id)}', false)" class="mt-3 w-full py-1.5 rounded-full bg-[#34C759]/15 text-[#248A3D] text-[11px] font-extrabold active:scale-95">Aggiorna</button>
               </div>`;
-          } else if (dayState.kind === 'done_today') {
-            heroCard = `
-              <div class="card rounded-[22px] p-5 mb-3.5 border-[#34C759]/30 bg-gradient-to-br from-[#34C759]/[0.08] to-white">
-                <div class="flex items-center gap-2 text-[#248A3D] text-xs font-extrabold mb-1">${ICONS.check}<span>Completato oggi</span></div>
-                <h2 class="text-lg font-extrabold text-[#1C1C1E] tracking-tight mb-1">Ottimo lavoro, ${esc(firstName)}!</h2>
-                <p class="text-xs text-[#636366] leading-relaxed mb-3.5">Sessione registrata. Prossima consigliata: <strong class="text-[#1C1C1E]">${esc(dayState.nextText)}</strong>.</p>
-                <button onclick="startPatientSession(false)" class="text-xs font-bold text-[#007AFF] active:opacity-70">Fai una sessione extra ›</button>
-              </div>`;
-          } else if (dayState.kind === 'rest_day') {
-            heroCard = `
-              <div class="card rounded-[22px] p-5 mb-3.5 bg-gradient-to-br from-[#5856D6]/[0.07] to-white">
-                <div class="inline-flex items-center gap-1.5 text-[#5856D6] text-xs font-extrabold mb-1">${ICONS.moon}<span>Giorno di recupero</span></div>
-                <h2 class="text-lg font-extrabold text-[#1C1C1E] tracking-tight mb-1">Oggi lasciamo recuperare i tessuti</h2>
-                <p class="text-xs text-[#636366] leading-relaxed mb-3.5">Con la cadenza <strong>${esc(freqMeta.label.toLowerCase())}</strong>, il riposo fa parte del miglioramento. Prossima sessione: <strong class="text-[#1C1C1E]">${esc(dayState.nextText)}</strong>.</p>
-                <button onclick="startPatientSession(true)" class="text-xs font-bold text-[#007AFF] active:opacity-70">Vuoi fare comunque una mini-sessione leggera? ›</button>
-              </div>`;
-          } else {
-            heroCard = `
-              <div class="card rounded-[22px] p-4 mb-3.5 space-y-2.5">
-                <button onclick="startPatientSession(false)" class="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#0D9488] text-white font-bold text-[15px] shadow-sm active:scale-[0.98] transition">
-                  ${ICONS.play}<span>Inizia la sessione (~${estMin} min)</span>
-                </button>
-                ${prc.exercises.length > 1 ? `
-                  <button onclick="startPatientSession(true)" class="w-full py-2.5 rounded-xl bg-[#F2F2F7] text-[#3C3C43] text-xs font-bold active:bg-[#E5E5EA] flex items-center justify-center gap-1.5 transition">
-                    ${ICONS.spark}<span>Poco tempo o giornata no? Mini-sessione (~2 min)</span>
-                  </button>` : ''}
-              </div>`;
-          }
+          })() : `
+            <div class="card rounded-[22px] p-3.5 flex flex-col justify-between">
+              <div>
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#0D9488]">Costanza</div>
+                <div class="text-lg font-extrabold text-[#1C1C1E] tabular-nums mt-1">${prc.totalSessions} <span class="text-xs font-semibold text-[#8E8E93]">totali</span></div>
+                <div class="text-[10px] text-[#8E8E93] mt-0.5">${prc.weeklyCount} questa settimana</div>
+              </div>
+              <button onclick="openPatientProgressModal('${esc(prc.id)}')" class="mt-3 w-full py-1.5 rounded-full bg-[#F2F2F7] text-[#007AFF] text-[11px] font-bold active:scale-95">Storico ›</button>
+            </div>`;
+
+          const rightBentoCard = prc.pendingCheckinLogId ? `
+            <div class="card rounded-[22px] p-3.5 flex flex-col justify-between border-[#0D9488]/30">
+              <div>
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#0D9488]">Check-in 24h</div>
+                <div class="text-xs font-bold text-[#1C1C1E] mt-1">Come stai oggi?</div>
+              </div>
+              <div class="grid grid-cols-3 gap-1 mt-2.5">
+                <button onclick="sendCheckin24h('${esc(prc.pendingCheckinLogId)}','Meglio')" class="py-1.5 rounded-xl bg-emerald-50 text-[#248A3D] text-[10px] font-extrabold active:scale-95">Meglio</button>
+                <button onclick="sendCheckin24h('${esc(prc.pendingCheckinLogId)}','Uguale')" class="py-1.5 rounded-xl bg-[#F2F2F7] text-[#3C3C43] text-[10px] font-extrabold active:scale-95">Uguale</button>
+                <button onclick="sendCheckin24h('${esc(prc.pendingCheckinLogId)}','Peggio')" class="py-1.5 rounded-xl bg-red-50 text-red-600 text-[10px] font-extrabold active:scale-95">Peggio</button>
+              </div>
+            </div>` : `
+            <div class="card rounded-[22px] p-3.5 flex flex-col justify-between">
+              <div>
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#007AFF]">Promemoria</div>
+                <div class="text-xs font-bold text-[#1C1C1E] mt-1">${p.push_enabled ? `Attivi · ${esc(p.push_hour || '18:00')}` : 'Non attivi'}</div>
+                <div class="text-[10px] text-[#8E8E93] mt-0.5">${esc(freqMeta.short)}</div>
+              </div>
+              <button onclick="openReminderModal()" class="mt-3 w-full py-1.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold active:scale-95">Gestisci</button>
+            </div>`;
+
+          const extraBenchmarksHtml = bms.length > 1 ? `
+            <div class="card rounded-[22px] p-3.5 mb-3.5 space-y-2">
+              ${bms.slice(1).map(bm => {
+                const lastBm = (prc.benchmarkLogs || []).find(x => x.benchmark_id === bm.id);
+                return `
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="text-xs font-bold text-[#1C1C1E] truncate">${esc(bm.nome)}</div>
+                      <div class="text-[11px] text-[#8E8E93] tabular-nums">${lastBm ? `${esc(formatBmVal(lastBm.valore, bm.unita))} · Sintomi ${lastBm.sintomi}/10` : 'Registra partenza'}</div>
+                    </div>
+                    <button onclick="openLogBenchmarkModal('', '${esc(prc.id)}', '${esc(bm.id)}', false)" class="shrink-0 px-3 py-1.5 rounded-full bg-[#34C759]/15 text-[#248A3D] text-[11px] font-extrabold active:scale-95">Aggiorna</button>
+                  </div>`;
+              }).join('')}
+            </div>` : '';
 
           const a2hsCard = (!STATE.a2hsDismissed && !STATE.previewReturnToAdmin && !isStandaloneApp()) ? `
             <div class="card rounded-[20px] p-3.5 mb-3.5 flex items-start justify-between gap-3 bg-[#007AFF]/[0.06] border-[#007AFF]/20">
@@ -6902,10 +7323,28 @@
 
           content = `
             ${multiPrcTabs}
-            ${checkinCard}
-            ${ringsCard}
-            ${heroCard}
+            ${heroRingsCard}
             ${a2hsCard}
+
+            <!-- Card Grafico Capacità vs Sintomi integrato in Home -->
+            <div class="card rounded-[24px] p-4 mb-3.5">
+              <div class="flex items-center justify-between gap-2 mb-2.5">
+                <div class="min-w-0">
+                  <div class="text-[15px] font-extrabold text-[#1C1C1E] tracking-tight">Capacità vs Sintomi</div>
+                </div>
+                <button onclick="openPatientProgressModal('${esc(prc.id)}')" class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-extrabold border ${trend.badgeCls} active:scale-95">
+                  ${esc(trend.title)} ›
+                </button>
+              </div>
+              ${renderDualSvgChart(homeChartPts, homeChartCapLbl, true)}
+            </div>
+
+            <!-- Bento Grid 2x1 -->
+            <div class="grid grid-cols-2 gap-3 mb-3.5">
+              ${bmBentoCard}
+              ${rightBentoCard}
+            </div>
+            ${extraBenchmarksHtml}
 
             <div class="card rounded-[22px] p-4 mb-3.5">
               <div class="flex items-center justify-between mb-3">
@@ -6913,32 +7352,6 @@
                 <span class="text-[11px] font-semibold text-[#8E8E93] tabular-nums">${prc.weeklyCount} session${prc.weeklyCount === 1 ? 'e' : 'i'}</span>
               </div>
               ${renderWeeklyStrip(prc.recentLogs || [], fase.frequenza)}
-            </div>
-
-            <div class="card rounded-[22px] p-4 mb-3.5">
-              <div class="flex items-start justify-between gap-2 mb-1">
-                <div>
-                  <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Andamento</div>
-                  <div class="text-[15px] font-extrabold text-[#1C1C1E] tracking-tight">${esc(trend.title)}</div>
-                </div>
-                <button onclick="openPatientProgressModal('${esc(prc.id)}')" class="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F2F2F7] text-[#007AFF] text-xs font-bold active:scale-95">${ICONS.chart}<span>Grafico</span></button>
-              </div>
-              <p class="text-xs text-[#636366] ${bms.length > 0 ? 'mb-3' : ''}">${esc(trend.subtitle)}</p>
-
-              ${bms.length > 0 ? `
-                <div class="pt-3 border-t border-black/[0.06] space-y-2">
-                  ${bms.map(bm => {
-                    const lastBm = (prc.benchmarkLogs || []).find(x => x.benchmark_id === bm.id);
-                    return `
-                      <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#F9F9FB] border border-black/[0.04]">
-                        <div class="min-w-0">
-                          <div class="text-xs font-bold text-[#1C1C1E] truncate">${esc(bm.nome)}</div>
-                          <div class="text-[11px] text-[#8E8E93] tabular-nums">${lastBm ? `${esc(formatBmVal(lastBm.valore, bm.unita))} · Sintomi ${lastBm.sintomi}/10` : 'Registra il punto di partenza'}</div>
-                        </div>
-                        <button onclick="openLogBenchmarkModal('', '${esc(prc.id)}', '${esc(bm.id)}', false)" class="shrink-0 px-3 py-1.5 rounded-full bg-[#34C759] text-white text-[11px] font-bold active:scale-95">Aggiorna</button>
-                      </div>`;
-                  }).join('')}
-                </div>` : ''}
             </div>
 
             ${prc.exercises.length > 0 ? `
@@ -7093,21 +7506,23 @@
 
         content = `
           <div class="space-y-3.5 animate-fade pb-4">
-            <!-- Barra progresso immersiva -->
-            <div class="space-y-2">
-              <div class="flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-400">${s.isMini ? 'Mini-sessione · ' : ''}Esercizio ${s.idx + 1} di ${s.list.length}${ex.bilaterale ? ' · Dx/Sx' : ''}</div>
-                  <h2 class="text-lg font-extrabold text-white leading-snug truncate">${esc(ex.titolo)}</h2>
+            <!-- Barra progresso segmentata stile Apple Fitness+ -->
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between gap-3">
+                <button type="button" onclick="cancelSession()" class="w-9 h-9 rounded-full bg-white/10 border border-white/10 text-slate-200 flex items-center justify-center active:scale-95 shrink-0" title="Esci">${ICONS.x}</button>
+                <div class="flex-1 min-w-0">
+                  <div class="text-[10px] font-extrabold uppercase tracking-widest text-center text-slate-400 mb-1.5">
+                    ${s.isMini ? 'Mini · ' : ''}Esercizio ${s.idx + 1} di ${s.list.length}${ex.bilaterale ? ' · Dx/Sx' : ''}
+                  </div>
+                  <div class="flex gap-1.5">
+                    ${s.list.map((_, si) => `<div class="h-1.5 flex-1 rounded-full transition-all ${si < s.idx ? 'bg-[#0D9488]' : (si === s.idx ? 'bg-[#2DD4BF] ring-glow' : 'bg-white/15')}"></div>`).join('')}
+                  </div>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <button type="button" onclick="toggleTtsEnabled()" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-[11px] font-bold border transition ${STATE.ttsEnabled ? 'bg-teal-500/20 text-teal-300 border-teal-400/40' : 'bg-white/5 text-slate-400 border-white/10'}" title="Guida vocale">
-                    ${STATE.ttsEnabled ? ICONS.volume : ICONS.mute}<span>Voce</span>
-                  </button>
-                  <button type="button" onclick="cancelSession()" class="px-3 py-2 rounded-xl bg-white/10 text-slate-300 text-xs font-bold">Esci</button>
-                </div>
+                <button type="button" onclick="toggleTtsEnabled()" class="w-9 h-9 rounded-full border flex items-center justify-center active:scale-95 shrink-0 transition ${STATE.ttsEnabled ? 'bg-teal-500/20 text-teal-300 border-teal-400/40' : 'bg-white/10 text-slate-400 border-white/10'}" title="Guida vocale">
+                  ${STATE.ttsEnabled ? ICONS.volume : ICONS.mute}
+                </button>
               </div>
-              <div class="w-full h-1 bg-white/10 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-teal-400 to-emerald-400 rounded-full transition-all" style="width:${progressPct}%"></div></div>
+              <h2 class="text-xl font-extrabold text-white text-center tracking-tight leading-snug pt-0.5">${esc(ex.titolo)}</h2>
             </div>
 
             <!-- Media protagonista -->
@@ -7151,19 +7566,25 @@
                 : `TIMER GUIDATO · ${ex.serie}×${ex.durata_sec}s`;
               return `
                 <div class="p-5 rounded-[26px] bg-[#1C1C1E] border border-white/10 flex flex-col items-center">
-                  <div class="relative w-[216px] h-[216px] flex items-center justify-center mb-3">
-                    <svg width="216" height="216" class="-rotate-90">
-                      <circle cx="108" cy="108" r="94" stroke="rgba(255,255,255,0.12)" stroke-width="10" fill="none" />
-                      <circle id="timerRingArc" cx="108" cy="108" r="94" stroke="${ringStroke}" stroke-width="10" fill="none"
-                        stroke-dasharray="${circ}" stroke-dashoffset="${dashOff}" stroke-linecap="round" class="transition-all duration-700" />
+                  <div class="relative w-[216px] h-[216px] flex items-center justify-center mb-3.5">
+                    <svg width="216" height="216" class="-rotate-90 overflow-visible">
+                      <defs>
+                        <linearGradient id="playTimerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                          <stop offset="0%" stop-color="${s.phase === 'rest' ? '#38BDF8' : (s.phase === 'switch' ? '#FBBF24' : '#2DD4BF')}"/>
+                          <stop offset="100%" stop-color="${s.phase === 'rest' ? '#007AFF' : (s.phase === 'switch' ? '#FF9500' : '#06B6D4')}"/>
+                        </linearGradient>
+                      </defs>
+                      <circle cx="108" cy="108" r="94" stroke="rgba(255,255,255,0.11)" stroke-width="11" fill="none" />
+                      <circle id="timerRingArc" cx="108" cy="108" r="94" stroke="url(#playTimerGrad)" stroke-width="11" fill="none"
+                        stroke-dasharray="${circ}" stroke-dashoffset="${dashOff}" stroke-linecap="round" class="transition-all duration-700 ring-glow" />
                     </svg>
                     <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
                       <div class="text-[10px] font-extrabold uppercase tracking-widest mb-1" style="color:${ringStroke}" id="timerPhaseLabel">${phaseLbl}</div>
-                      <div class="text-[44px] leading-none font-extrabold tabular-nums text-white tracking-tight" id="timerDisplay">${formatDuration(s.timeLeft)}</div>
+                      <div class="text-[46px] leading-none font-extrabold tabular-nums text-white tracking-tight" id="timerDisplay">${formatDuration(s.timeLeft)}</div>
                       <div class="text-[11px] font-semibold text-slate-400 mt-1.5">Serie ${s.serieCurr} di ${ex.serie || 1}</div>
                     </div>
                   </div>
-                  <button onclick="toggleGuidedTimer()" class="w-full max-w-[220px] py-3 rounded-full font-extrabold text-sm shadow-lg active:scale-95 transition ${s.running ? 'bg-white/15 text-white' : 'bg-[#14B8A6] text-slate-950'}">
+                  <button onclick="toggleGuidedTimer()" class="w-full max-w-[230px] py-3 rounded-full font-extrabold text-sm active:scale-95 transition ${s.running ? 'bg-white/15 border border-white/15 text-white' : 'btn-glow-teal text-white'}">
                     ${s.running ? 'Pausa' : 'Avvia timer'}
                   </button>
                 </div>`;
@@ -7182,11 +7603,11 @@
               </div>` : `
               <div class="pt-1">
                 <div class="text-[11px] font-bold text-slate-400 mb-2 text-center">Com'è andata?</div>
-                <div class="grid grid-cols-2 gap-2 mb-2">
-                  <button onclick="advanceAfterOutcome('green')" class="py-3.5 rounded-2xl bg-emerald-500 text-slate-950 text-sm font-extrabold shadow-lg active:scale-[0.98]">Tollerato bene</button>
-                  <button onclick="advanceAfterOutcome('yellow')" class="py-3.5 rounded-2xl bg-amber-400 text-slate-950 text-sm font-extrabold shadow-lg active:scale-[0.98]">Fastidio gestibile</button>
+                <div class="grid grid-cols-2 gap-2.5 mb-2.5">
+                  <button onclick="advanceAfterOutcome('green')" class="py-3.5 rounded-full btn-glow-green text-white text-sm font-extrabold active:scale-[0.98] transition">Completato ✓</button>
+                  <button onclick="advanceAfterOutcome('yellow')" class="py-3.5 rounded-full bg-amber-400/95 text-slate-950 text-sm font-extrabold shadow-lg active:scale-[0.98] transition">Fastidio gestibile</button>
                 </div>
-                <button onclick="triggerRedOutcome()" class="w-full py-3 rounded-2xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs font-extrabold active:scale-[0.98]">Mi sono fermato prima</button>
+                <button onclick="triggerRedOutcome()" class="w-full py-2.5 rounded-full bg-white/10 border border-white/15 text-slate-200 text-xs font-bold active:scale-[0.98] transition">Ho fastidio · Apri Piano B</button>
               </div>`}
           </div>`;
       } else if (STATE.session.step === 'post') {
@@ -7241,7 +7662,10 @@
               <div class="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">${esc(formatTodayHeaderDate())} · ${esc(STATE.studioName)}</div>
               <h1 class="text-[20px] font-extrabold tracking-tight text-[#1C1C1E] truncate">Ciao, ${esc(firstName)}</h1>
             </div>
-            ${STATE.session ? `<button onclick="cancelSession()" class="px-3.5 py-1.5 rounded-full bg-[#F2F2F7] text-xs font-bold text-[#3C3C43] active:scale-95">Esci</button>` : `<button onclick="openPatientSecurityModal()" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95 shrink-0" title="Sicurezza e PIN">${ICONS.key}</button>`}
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button onclick="toggleLightDarkQuick()" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95 transition" title="Cambia tema Chiaro/Scuro">${isEffectiveDarkTheme() ? ICONS.sun : ICONS.moon}</button>
+              ${STATE.session ? `<button onclick="cancelSession()" class="px-3.5 py-1.5 rounded-full bg-[#F2F2F7] text-xs font-bold text-[#3C3C43] active:scale-95">Esci</button>` : `<button onclick="openPatientSecurityModal()" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95" title="Sicurezza, Privacy e PIN">${ICONS.key}</button>`}
+            </div>
           </header>`}
         <main class="p-4 ${isImmersivePlay ? 'pt-safe' : ''}">${content}</main>`;
 
