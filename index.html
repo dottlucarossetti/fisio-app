@@ -51,12 +51,21 @@
     }
     @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
     .photo-canvas { touch-action: none; user-select: none; -webkit-user-select: none; }
+    body.immersive-mode { background: #020617; color: #f8fafc; padding-bottom: 1.5rem; }
+    @media print {
+      body { background: #ffffff !important; color: #0f172a !important; padding: 0 !important; margin: 0 !important; }
+      #app, #modal-root, #photo-editor-root, #sync-pill, #toast, .no-print { display: none !important; }
+      #report-root { display: block !important; position: static !important; background: #ffffff !important; padding: 0 !important; }
+      .report-paper { box-shadow: none !important; border: 0 !important; max-width: 100% !important; margin: 0 !important; padding: 12mm 10mm !important; }
+      .print-break-inside-avoid { break-inside: avoid; page-break-inside: avoid; }
+    }
   </style>
 </head>
 <body class="min-h-screen pb-28">
   <div id="app" class="max-w-lg mx-auto"></div>
   <div id="modal-root"></div>
   <div id="photo-editor-root"></div>
+  <div id="report-root"></div>
   <div id="sync-pill" class="fixed top-3 right-3 z-50 hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 text-white text-[11px] font-semibold shadow-lg">
     <span class="w-2 h-2 rounded-full bg-teal-400 animate-pulse"></span>
     <span>Sincronizzazione...</span>
@@ -74,6 +83,13 @@
     const INITIAL_TOKEN = (URL_PARAMS.get('p') || '').trim();
     const INITIAL_STUDIO_NAME = APP_CFG.STUDIO_NAME || 'Dott. Luca Rossetti - Fisioterapista';
     const PHOTO_LABELS = ['Partenza', 'Movimento', 'Arrivo', ''];
+    const STORAGE_TTS_KEY = 'studio_rossetti_tts_v51';
+    const PRESET_VC_FEEDBACK = [
+      'Ottima esecuzione e controllo!',
+      'Rallenta leggermente la fase di discesa',
+      'Riduci un po\' l\'ampiezza per evitare compensi',
+      'Perfetto, pronto per passare alla fase successiva'
+    ];
 
     const FREQUENCIES = [
       { id: 'tutti_i_giorni', label: 'Tutti i giorni', short: 'Tutti i giorni' },
@@ -153,7 +169,15 @@
       undo: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-2"/></svg>',
       grid: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="2"/><rect x="13" y="4" width="8" height="16" rx="2"/></svg>',
       chevL: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/></svg>',
-      chevR: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>'
+      chevR: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></svg>',
+      volume: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"/></svg>',
+      mute: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5z"/><path stroke-linecap="round" stroke-linejoin="round" d="M23 9l-6 6M17 9l6 6"/></svg>',
+      mic: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path stroke-linecap="round" stroke-linejoin="round" d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/></svg>',
+      stop: '<svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+      printer: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>',
+      layers: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>',
+      rocket: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>',
+      save: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 21v-8H7v8M7 3v5h8"/></svg>'
     };
 
     const STATE = {
@@ -193,9 +217,13 @@
       onesignalAppId: '',
       onesignalReady: false,
       onesignalSubscribed: false,
+      phaseTemplates: [],
       editorMedia: [],
       playMediaIdx: 0,
-      playSideBySide: false
+      playSideBySide: false,
+      ttsEnabled: true,
+      vcSideBySide: false,
+      vcSlowMo: false
     };
 
     let audioCtx = null;
@@ -428,6 +456,8 @@
     function init() {
       registerPwaServiceWorker();
       STATE.a2hsDismissed = safeStorageGet(STORAGE_A2HS_KEY) === '1';
+      const savedTts = safeStorageGet(STORAGE_TTS_KEY);
+      STATE.ttsEnabled = savedTts === null ? true : savedTts === '1';
 
       if (!isInsideGasIframe() && !getConfiguredGasUrl()) {
         renderGasSetupScreen();
@@ -670,6 +700,151 @@
     function releaseWakeLock() {
       try { if (wakeLock) { wakeLock.release(); wakeLock = null; } } catch (e) {}
     }
+    /* ===========================
+       GUIDA VOCALE (TTS ITALIANO) + TRAFFIC LIGHT + AUDIO PLAYER
+       =========================== */
+
+    function stopSpeech() {
+      try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+    }
+
+    function unlockSpeechSynthesis() {
+      try {
+        if (!('speechSynthesis' in window)) return;
+        const u = new SpeechSynthesisUtterance('');
+        u.volume = 0;
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+
+    function speakIt(text, interrupt) {
+      if (!STATE.ttsEnabled || !text) return;
+      try {
+        if (!('speechSynthesis' in window)) return;
+        if (interrupt) window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(String(text));
+        u.lang = 'it-IT';
+        u.rate = 1.02;
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        const itVoice = voices.find(v => /^it[-_]/i.test(v.lang)) || voices.find(v => /italian/i.test(v.name || ''));
+        if (itVoice) u.voice = itVoice;
+        window.speechSynthesis.speak(u);
+      } catch (e) {}
+    }
+
+    function toggleTtsEnabled() {
+      STATE.ttsEnabled = !STATE.ttsEnabled;
+      safeStorageSet(STORAGE_TTS_KEY, STATE.ttsEnabled ? '1' : '0');
+      if (!STATE.ttsEnabled) stopSpeech();
+      else {
+        unlockSpeechSynthesis();
+        speakIt('Guida vocale attiva', true);
+      }
+      render();
+    }
+
+    function trafficLightMeta(val, prePain, isPost) {
+      const n = Number(val) || 0;
+      const delta = isPost ? (n - (Number(prePain) || 0)) : 0;
+      if (isPost && delta >= 2 && n >= 4) {
+        return {
+          cls: 'bg-red-50 border-red-200 text-red-900',
+          dot: 'bg-red-500',
+          title: 'Semaforo Rosso · Risposta elevata',
+          text: 'I sintomi sono saliti rispetto alla partenza. Osserva come rispondi nelle prossime 24h e, se restano alti, usa la mini-sessione o il Piano B.'
+        };
+      }
+      if (n <= 3) {
+        return {
+          cls: 'bg-emerald-50 border-emerald-200 text-emerald-950',
+          dot: 'bg-emerald-500',
+          title: 'Semaforo Verde · Zona sicura (0–3/10)',
+          text: isPost
+            ? 'Ottima tolleranza: un fastidio lieve entro 3/10 che resta stabile nelle 24h è una risposta normale e sicura al carico.'
+            : 'Condizione ideale per svolgere la tua routine completa con movimenti controllati.'
+        };
+      }
+      if (n <= 5) {
+        return {
+          cls: 'bg-amber-50 border-amber-200 text-amber-950',
+          dot: 'bg-amber-500',
+          title: 'Semaforo Giallo · Zona di attenzione (4–5/10)',
+          text: isPost
+            ? 'Fastidio moderato: monitora come stai domani al check-in 24h. Se rientra rapidamente, il carico è stato gestibile.'
+            : 'Procedi con gradualità, riduci leggermente l\'ampiezza o usa la mini-sessione se senti rigidità.'
+        };
+      }
+      return {
+        cls: 'bg-red-50 border-red-200 text-red-950',
+        dot: 'bg-red-500',
+        title: 'Semaforo Rosso · Sintomi intensi (6+/10)',
+        text: isPost
+          ? 'Carico probabilmente eccessivo per oggi: annota cosa ha dato più fastidio così possiamo adattare la scheda.'
+          : 'Oggi i sintomi sono alti: privilegia movimenti dolci, fai la mini-sessione oppure fermati al Piano B se il dolore aumenta.'
+      };
+    }
+
+    function buildAudioPlayerSlotHtml(slotId, audioUrl, darkTheme) {
+      if (!audioUrl) return '';
+      const cached = MEDIA_BLOB_CACHE[audioUrl];
+      const wrapCls = darkTheme
+        ? 'mt-2 p-2.5 rounded-xl bg-white/10 border border-white/15'
+        : 'mt-2 p-2.5 rounded-xl bg-teal-50/90 border border-teal-200/80';
+      const lblCls = darkTheme ? 'text-[11px] font-bold text-teal-200 mb-1.5 flex items-center gap-1.5' : 'text-[11px] font-bold text-teal-900 mb-1.5 flex items-center gap-1.5';
+
+      if (cached && cached !== 'FALLBACK') {
+        return `
+          <div id="${slotId}" data-audio-url="${esc(audioUrl)}" class="${wrapCls}">
+            <div class="${lblCls}">${ICONS.mic}<span>Feedback vocale del Dott. Rossetti</span></div>
+            <audio controls playsinline src="${cached.blobUrl}" class="w-full h-9"></audio>
+          </div>`;
+      }
+      return `
+        <div id="${slotId}" data-audio-url="${esc(audioUrl)}" class="${wrapCls}">
+          <div class="${lblCls}">${ICONS.mic}<span>Feedback vocale del Dott. Rossetti</span></div>
+          <button type="button" onclick="hydrateAudioSlot('${slotId}', '${esc(audioUrl)}', ${STATE.mode === 'admin'}, true)"
+            class="w-full py-2 px-3 rounded-lg ${darkTheme ? 'bg-teal-500 text-slate-950' : 'bg-teal-600 text-white'} text-xs font-extrabold flex items-center justify-center gap-1.5 active:scale-[0.98]">
+            ${ICONS.play}<span>Ascolta nota vocale</span>
+          </button>
+        </div>`;
+    }
+
+    function hydrateAudioSlot(slotId, audioUrl, isAdmin, autoPlay) {
+      if (!audioUrl) return;
+      const el = document.getElementById(slotId);
+      if (!el) return;
+      const cached = MEDIA_BLOB_CACHE[audioUrl];
+      if (cached && cached !== 'FALLBACK') {
+        const audio = el.querySelector('audio');
+        if (audio && autoPlay) audio.play().catch(() => {});
+        return;
+      }
+      const btn = el.querySelector('button');
+      if (btn) { btn.disabled = true; btn.textContent = 'Caricamento audio...'; }
+
+      const onDone = (res) => {
+        if (res && res.ok && res.base64) {
+          const blobUrl = base64ToBlobUrl(res.base64, res.mimeType || 'audio/mp4');
+          MEDIA_BLOB_CACHE[audioUrl] = { blobUrl, mediaKind: 'audio' };
+          const target = document.getElementById(slotId);
+          if (!target) return;
+          const dark = target.className.includes('bg-white/10');
+          const lblCls = dark ? 'text-[11px] font-bold text-teal-200 mb-1.5 flex items-center gap-1.5' : 'text-[11px] font-bold text-teal-900 mb-1.5 flex items-center gap-1.5';
+          target.innerHTML = `
+            <div class="${lblCls}">${ICONS.mic}<span>Feedback vocale del Dott. Rossetti</span></div>
+            <audio controls playsinline ${autoPlay ? 'autoplay' : ''} src="${blobUrl}" class="w-full h-9"></audio>`;
+        } else {
+          if (btn) { btn.disabled = false; btn.textContent = 'Audio non disponibile'; }
+        }
+      };
+      const onFail = () => {
+        if (btn) { btn.disabled = false; btn.textContent = 'Riprova ascolto'; }
+      };
+
+      if (isAdmin) gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataAdmin(STATE.adminPin, audioUrl);
+      else gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, audioUrl);
+    }
+
     function modeLabel(m) {
       if (m === 'tempo') return 'A tempo';
       if (m === 'forchetta') return 'A forchetta';
@@ -1214,6 +1389,11 @@
     let _mpFaceDetectorPromise = null;
     let PHOTO_ED = null;
 
+    function preloadMediaPipeFaceDetector() {
+      if (_mpFaceDetectorPromise) return;
+      getMediaPipeFaceDetector().catch(() => {});
+    }
+
     async function getMediaPipeFaceDetector() {
       if (_mpFaceDetectorPromise) return _mpFaceDetectorPromise;
       _mpFaceDetectorPromise = (async () => {
@@ -1320,7 +1500,7 @@
       img.onload = async () => {
         try { URL.revokeObjectURL(rawUrl); } catch (e) {}
         const w = img.naturalWidth || 1000, h = img.naturalHeight || 1000;
-        const scale = Math.min(1, 1280 / Math.max(w, h));
+        const scale = Math.min(1, 1080 / Math.max(w, h));
         const cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
         const baseCanvas = document.createElement('canvas');
         baseCanvas.width = cw; baseCanvas.height = ch;
@@ -1591,7 +1771,7 @@
             .apiUploadMedia(STATE.adminPin, fileName, 'image/jpeg', base64, true, false, isVertical);
         };
         reader.readAsDataURL(blob);
-      }, 'image/jpeg', 0.84);
+      }, 'image/jpeg', 0.78);
     }
 
     function renderEditorMediaList() {
@@ -1641,6 +1821,7 @@
       const urlInp = document.getElementById('exVideoUrl');
       if (urlInp) urlInp.value = STATE.editorMedia[0] ? STATE.editorMedia[0].url : '';
       renderEditorMediaList();
+      setTimeout(preloadMediaPipeFaceDetector, 300);
     }
 
     function preloadExerciseMedia(ex) {
@@ -1733,7 +1914,7 @@
           clearTimeout(timer);
           try {
             const w = img.naturalWidth || 1000, h = img.naturalHeight || 1000, isVertical = h >= w;
-            const scale = Math.min(1, 1280 / Math.max(w, h));
+            const scale = Math.min(1, 1080 / Math.max(w, h));
             const cw = Math.max(1, Math.round(w * scale)), ch = Math.max(1, Math.round(h * scale));
             const canvas = document.createElement('canvas');
             canvas.width = cw; canvas.height = ch;
@@ -1830,6 +2011,8 @@
        =========================== */
 
     function render() {
+      const isImmersive = STATE.mode === 'patient' && STATE.session && STATE.session.step === 'play';
+      document.body.classList.toggle('immersive-mode', Boolean(isImmersive));
       if (STATE.mode === 'admin_gate') return renderAdminGate();
       if (STATE.mode === 'admin') return renderAdminApp();
       if (STATE.mode === 'patient_gate') return renderPatientGate();
@@ -1841,7 +2024,7 @@
         <div class="min-h-screen flex flex-col justify-center p-6 animate-fade">
           <div class="card rounded-3xl p-7">
             <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center font-extrabold text-lg shadow-md mb-4">LR</div>
-            <div class="text-[11px] font-bold uppercase tracking-widest text-teal-700 mb-1">Studio 5.0</div>
+            <div class="text-[11px] font-bold uppercase tracking-widest text-teal-700 mb-1">Studio 5.1</div>
             <h1 class="text-xl font-extrabold text-slate-900 mb-1">${esc(STATE.studioName)}</h1>
             <p class="text-xs text-slate-500 mb-6">Pazienti, percorsi clinici, fasi progressive ed esercizi domiciliari.</p>
             <input id="adminPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="PIN studio"
@@ -1901,6 +2084,7 @@
       STATE.schedules = res.schedules || [];
       STATE.logs = res.logs || [];
       STATE.benchmarkLogs = res.benchmarkLogs || [];
+      STATE.phaseTemplates = res.phaseTemplates || [];
 
       const inStudio = STATE.patients.filter(p => p.stato === 'in_studio');
       if (!STATE.selectedPatientId || !STATE.patients.some(p => p.id === STATE.selectedPatientId)) {
@@ -1987,10 +2171,32 @@
         waText = `Ciao ${firstName}, sei riuscito ad aprire la tua scheda dal link?`;
       }
 
-      const dot = status === 'red' ? 'bg-red-500' : (status === 'check' ? 'bg-violet-600' : (status === 'orange' ? 'bg-amber-400' : 'bg-emerald-500'));
-      const pill = status === 'red' ? 'bg-red-50 text-red-700 border-red-200' :
-        (status === 'check' ? 'bg-violet-50 text-violet-800 border-violet-200' :
-        (status === 'orange' ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200'));
+      // Radar "Pronto per progredire": almeno 3 sessioni nella fase attiva ben tollerate, sintomi bassi/stabili, nessun alert
+      if (status === 'green' && mainPrc && mainFase) {
+        const faseLogs = pLogs.filter(l => !l.fase_id || l.fase_id === mainFase.id);
+        if (faseLogs.length >= 3) {
+          const last3 = faseLogs.slice(0, 3);
+          const allClean = last3.every(l => !l.has_red && l.checkin_24h !== 'Peggio' && l.post_pain <= 3);
+          const progressing = last3.some(l => l.volume_percepito === 'piu') ||
+            (last3[0].post_pain <= last3[2].post_pain && (trend.kind === 'double' || trend.kind === 'capacity' || trend.kind === 'symptoms' || trend.kind === 'stable'));
+          if (allClean && progressing) {
+            status = 'ready';
+            rank = 2.5;
+            badge = 'Pronto a progredire ↑';
+            reason = `${faseLogs.length} sessioni ben tollerate in Fase ${mainFase.numero} (sintomi ≤ 3/10) · Valuta Fase ${mainFase.numero + 1}`;
+            waText = `Ciao ${firstName}, ottimo percorso in Fase ${mainFase.numero}! I sintomi sono stabili: alla prossima seduta siamo pronti a salire di livello.`;
+          }
+        }
+      }
+
+      const dot = status === 'red' ? 'bg-red-500'
+        : (status === 'check' ? 'bg-violet-600'
+        : (status === 'orange' ? 'bg-amber-400'
+        : (status === 'ready' ? 'bg-cyan-500' : 'bg-emerald-500')));
+      const pill = status === 'red' ? 'bg-red-50 text-red-700 border-red-200'
+        : (status === 'check' ? 'bg-violet-50 text-violet-800 border-violet-200'
+        : (status === 'orange' ? 'bg-amber-50 text-amber-800 border-amber-200'
+        : (status === 'ready' ? 'bg-cyan-50 text-cyan-800 border-cyan-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200')));
 
       return { status, rank, badge, reason, waText, last, logs: pLogs, trend, unseenChecks, dot, pill, mainPrc, mainFase, activePrcCount: activePrcList.length };
     }
@@ -2035,7 +2241,7 @@
       document.getElementById('app').innerHTML = `
         <header class="sticky top-0 z-30 glass border-b border-slate-200/70 px-4 py-3 flex items-center justify-between">
           <div class="min-w-0">
-            <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-600">Studio 5.0</div>
+            <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-600">Studio 5.1</div>
             <h1 class="text-sm font-extrabold text-slate-900 truncate">${esc(STATE.studioName)}</h1>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -2297,26 +2503,41 @@
                   </div>
                 </div>
 
-                ${curPercorso.stato === 'attivo' ? `
-                  <button onclick="togglePercorsoStatus('${esc(curPercorso.id)}','concluso')" class="w-full py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold">Segna percorso come concluso</button>` : ''}
+                <div class="grid grid-cols-2 gap-2">
+                  <button onclick="openClinicalReportView('${esc(selected.id)}','${esc(curPercorso.id)}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs font-bold active:scale-95">
+                    ${ICONS.printer}<span>Report PDF</span>
+                  </button>
+                  ${curPercorso.stato === 'attivo' ? `
+                    <button onclick="togglePercorsoStatus('${esc(curPercorso.id)}','concluso')" class="py-2.5 px-3 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold">Concludi percorso</button>` : `
+                    <button onclick="togglePercorsoStatus('${esc(curPercorso.id)}','attivo')" class="py-2.5 px-3 rounded-xl bg-teal-50 text-teal-800 text-xs font-bold">Riattiva percorso</button>`}
+                </div>
               </div>
             </details>
           </div>
 
           <!-- LIVELLO 4: Esercizi della Fase selezionata -->
           ${curFase ? `
-            <div class="flex items-center justify-between mb-2.5 px-0.5">
-              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-400">Esercizi Fase ${curFase.numero} (${activeEx.length} · ~${estimateRoutineMinutes(activeEx)} min)</h3>
-              <button onclick="openExerciseModal('${esc(curFase.id)}', null)" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white text-xs font-extrabold shadow-md shadow-teal-600/20 active:scale-95">
-                ${ICONS.plus}<span>Nuovo esercizio</span>
-              </button>
+            <div class="flex items-center justify-between gap-2 mb-2 px-0.5">
+              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-400 truncate">Fase ${curFase.numero} (${activeEx.length} · ~${estimateRoutineMinutes(activeEx)} min)</h3>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="openPhaseTemplatesModal('${esc(curFase.id)}')" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-[11px] font-bold active:scale-95" title="Applica pacchetto template">
+                  ${ICONS.layers}<span>Template</span>
+                </button>
+                ${activeEx.length > 0 ? `<button onclick="openSavePhaseTemplateModal('${esc(curFase.id)}')" class="p-2 rounded-xl bg-white border border-slate-200 text-teal-700 active:scale-95" title="Salva questa fase come template">${ICONS.save}</button>` : ''}
+                <button onclick="openExerciseModal('${esc(curFase.id)}', null)" class="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white text-xs font-extrabold shadow-md shadow-teal-600/20 active:scale-95">
+                  ${ICONS.plus}<span>Esercizio</span>
+                </button>
+              </div>
             </div>
 
             ${activeEx.length === 0 ? `
-              <div class="card rounded-3xl p-8 text-center border-dashed border-2 border-slate-200 mb-4">
+              <div class="card rounded-3xl p-7 text-center border-dashed border-2 border-slate-200 mb-4">
                 <p class="text-sm font-extrabold text-slate-800 mb-1">Fase ${curFase.numero} pronta</p>
-                <p class="text-xs text-slate-400 mb-4">Filma o fotografa gli esercizi in 10 secondi, oppure riutilizzali dalla libreria.</p>
-                <button onclick="openExerciseModal('${esc(curFase.id)}', null)" class="inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl bg-slate-900 text-white text-xs font-bold">${ICONS.plus}<span>Aggiungi primo esercizio</span></button>
+                <p class="text-xs text-slate-400 mb-4">Scatta foto istantanee con pixelatura automatica oppure carica un pacchetto completo da Template.</p>
+                <div class="flex flex-col sm:flex-row gap-2 justify-center">
+                  <button onclick="openExerciseModal('${esc(curFase.id)}', null)" class="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-bold">${ICONS.plus}<span>Nuovo esercizio</span></button>
+                  <button onclick="openPhaseTemplatesModal('${esc(curFase.id)}')" class="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-teal-50 text-teal-800 border border-teal-200 text-xs font-extrabold">${ICONS.layers}<span>Applica template di fase</span></button>
+                </div>
               </div>` : `
               <div class="space-y-2.5 mb-5">
                 ${activeEx.map((ex, idx) => {
@@ -2506,14 +2727,19 @@
     function renderTriageTab() {
       const tracked = STATE.patients.filter(p => p.stato !== 'non_attivo');
       const all = tracked.map(p => ({ patient: p, triage: computeTriage(p) })).sort((a, b) => a.triage.rank - b.triage.rank);
-      const alerts = all.filter(x => x.triage.status !== 'green');
-      const items = STATE.triageFilter === 'alert' ? alerts : (STATE.triageFilter === 'ok' ? all.filter(x => x.triage.status === 'green') : all);
+      const alerts = all.filter(x => x.triage.status === 'red' || x.triage.status === 'check' || x.triage.status === 'orange');
+      const readyList = all.filter(x => x.triage.status === 'ready');
+      const okList = all.filter(x => x.triage.status === 'green');
+      const items = STATE.triageFilter === 'alert' ? alerts
+        : (STATE.triageFilter === 'ready' ? readyList
+        : (STATE.triageFilter === 'ok' ? okList : all));
 
       return `
         <div class="flex items-center gap-1.5 mb-4 overflow-x-auto no-scrollbar">
           <button onclick="STATE.triageFilter='all'; render();" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold ${STATE.triageFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 border border-slate-200'}">Tutti (${all.length})</button>
           <button onclick="STATE.triageFilter='alert'; render();" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold ${STATE.triageFilter === 'alert' ? 'bg-red-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">Attenzione (${alerts.length})</button>
-          <button onclick="STATE.triageFilter='ok'; render();" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold ${STATE.triageFilter === 'ok' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">In linea (${all.length - alerts.length})</button>
+          <button onclick="STATE.triageFilter='ready'; render();" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold ${STATE.triageFilter === 'ready' ? 'bg-cyan-600 text-white' : 'bg-white text-cyan-800 border border-cyan-200'}">Pronti ↑ (${readyList.length})</button>
+          <button onclick="STATE.triageFilter='ok'; render();" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold ${STATE.triageFilter === 'ok' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">In linea (${okList.length})</button>
         </div>
 
         ${items.length === 0 ? `<div class="card rounded-3xl p-8 text-center text-xs text-slate-500">Nessun paziente in questa vista.</div>` : `
@@ -2547,9 +2773,12 @@
 
                   <div class="flex gap-2">
                     ${triage.unseenChecks.length > 0 ? `
-                      <button onclick="openReviewVideoCheckModal('${esc(triage.unseenChecks[0].id)}')" class="flex-1 py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-bold">Guarda Video-Check</button>` : (patient.telefono ? `
+                      <button onclick="openReviewVideoCheckModal('${esc(triage.unseenChecks[0].id)}')" class="flex-1 py-2.5 rounded-2xl bg-violet-600 text-white text-xs font-bold">Guarda Video-Check</button>`
+                    : (triage.status === 'ready' && triage.mainPrc ? `
+                      <button onclick="openCreateNextPhaseModal('${esc(triage.mainPrc.id)}')" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-cyan-600 text-white text-xs font-extrabold">${ICONS.rocket}<span>+ Fase ${(triage.mainFase ? triage.mainFase.numero : 1) + 1}</span></button>`
+                    : (patient.telefono ? `
                       <button onclick="sendTriageWa('${esc(patient.id)}')" class="flex-1 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-bold">${ICONS.wa}<span>WhatsApp</span></button>` : `
-                      <button onclick="openPatientModal('${esc(patient.id)}')" class="flex-1 py-2.5 rounded-2xl bg-slate-100 text-slate-500 text-xs font-semibold">+ Telefono</button>`)}
+                      <button onclick="openPatientModal('${esc(patient.id)}')" class="flex-1 py-2.5 rounded-2xl bg-slate-100 text-slate-500 text-xs font-semibold">+ Telefono</button>`))}
                     <button onclick="openProgressModal('${esc(patient.id)}','${esc(triage.mainPrc ? triage.mainPrc.id : '')}')" class="px-3.5 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold">Grafico</button>
                     <button onclick="selectPatient('${esc(patient.id)}'); switchTab('studio');" class="px-3.5 py-2.5 rounded-2xl bg-slate-900 text-white text-xs font-bold">Apri</button>
                   </div>
@@ -3147,6 +3376,7 @@
 
     function closeModal() {
       STATE.isUploadingMedia = false;
+      if (typeof VC_REC !== 'undefined' && VC_REC.recording) resetVcRecorderState(false);
       revokeEditorPreview();
       document.getElementById('modal-root').innerHTML = '';
     }
@@ -3358,12 +3588,20 @@
           </div>`;
       }
 
+      const footerBtn = isAdmin ? `
+        <div class="flex gap-2">
+          <button onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-bold text-slate-600">Chiudi</button>
+          <button onclick="closeModal(); openClinicalReportView('${esc(patientId)}','${esc(percorsoId)}');" class="flex-1 inline-flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-slate-900 text-white text-sm font-extrabold">
+            ${ICONS.printer}<span>Report PDF</span>
+          </button>
+        </div>` : '';
+
       openSheet(title, `
         <div class="p-3.5 rounded-2xl border mb-4 ${trend.cardCls}">
           <div class="text-xs font-extrabold">${esc(trend.title)}</div>
           <p class="text-[11px] opacity-85 mt-0.5">${esc(trend.subtitle)}</p>
         </div>
-        ${tabsHtml}${chartBlock}${listBlock}`);
+        ${tabsHtml}${chartBlock}${listBlock}`, footerBtn);
     }
 
     function openBringToStudioModal(query) {
@@ -3397,44 +3635,595 @@
       if (el && query) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
     }
 
-    function openReviewVideoCheckModal(exId) {
+    /* ===========================
+       VIDEO-CHECK SIDE-BY-SIDE + FEEDBACK VOCALE (15s)
+       =========================== */
+
+    let VC_REC = {
+      exId: null,
+      recorder: null,
+      stream: null,
+      chunks: [],
+      blob: null,
+      blobUrl: null,
+      mimeType: 'audio/mp4',
+      existingAudioUrl: '',
+      removedAudio: false,
+      recording: false,
+      sec: 0,
+      timerId: null
+    };
+
+    function resetVcRecorderState(keepExistingUrl) {
+      if (VC_REC.timerId) { clearInterval(VC_REC.timerId); VC_REC.timerId = null; }
+      try { if (VC_REC.recorder && VC_REC.recorder.state === 'recording') VC_REC.recorder.stop(); } catch (e) {}
+      try { if (VC_REC.stream) VC_REC.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      if (VC_REC.blobUrl) { try { URL.revokeObjectURL(VC_REC.blobUrl); } catch (e) {} }
+      VC_REC = {
+        exId: VC_REC.exId,
+        recorder: null,
+        stream: null,
+        chunks: [],
+        blob: null,
+        blobUrl: null,
+        mimeType: 'audio/mp4',
+        existingAudioUrl: keepExistingUrl ? VC_REC.existingAudioUrl : '',
+        removedAudio: false,
+        recording: false,
+        sec: 0,
+        timerId: null
+      };
+    }
+
+    function openReviewVideoCheckModal(exId, preserveState) {
       const ex = STATE.schedules.find(e => e.id === exId);
       if (!ex) return;
       const p = STATE.patients.find(x => x.id === ex.patient_id);
       const pending = isPendingVideo(ex.videocheck_url);
       const isVert = isVerticalType(ex.videocheck_type, ex.videocheck_url);
-      const videoHtml = pending
-        ? '<div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 text-center">Video-check in coda Mac: visibile tra pochi minuti.</div>'
-        : (ex.videocheck_url ? buildVideoSlotHtml('vcVideoSlot', ex.videocheck_url, isVert, false, false) : '<p class="text-xs text-slate-400">Video non disponibile.</p>');
+      const modelMedia = (ex.media && ex.media.length && !isPendingVideo(ex.media[0].url))
+        ? ex.media[0]
+        : (ex.video_url && !isPendingVideo(ex.video_url) ? { url: ex.video_url, type: ex.video_type } : null);
+
+      const savedDraftFb = preserveState ? (document.getElementById('vcFeedbackInp')?.value ?? ex.videocheck_feedback ?? '') : (ex.videocheck_feedback || '');
+      const savedDraftAgain = preserveState ? Boolean(document.getElementById('vcAskAgain')?.checked) : false;
+
+      if (!preserveState) {
+        STATE.vcSideBySide = Boolean(modelMedia && !pending && ex.videocheck_url);
+        STATE.vcSlowMo = false;
+        VC_REC.exId = ex.id;
+        resetVcRecorderState(false);
+        VC_REC.existingAudioUrl = ex.videocheck_audio_url || '';
+      }
+
+      let mediaSection = '';
+      if (pending) {
+        mediaSection = '<div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 text-center">Video-check in coda Mac: visibile tra pochi minuti.</div>';
+      } else if (!ex.videocheck_url) {
+        mediaSection = '<p class="text-xs text-slate-400">Video non disponibile.</p>';
+      } else if (STATE.vcSideBySide && modelMedia) {
+        const modelIsImg = isImageType(modelMedia.type, modelMedia.url);
+        mediaSection = `
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" onclick="toggleVcSideBySide('${esc(ex.id)}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-bold">${ICONS.grid}<span>Solo paziente</span></button>
+              <button type="button" onclick="toggleVcSlowMo()" id="vcSlowBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-extrabold border ${STATE.vcSlowMo ? 'bg-teal-600 text-white border-teal-600' : 'bg-slate-100 text-slate-700 border-slate-200'}">Velocità: ${STATE.vcSlowMo ? '0.5x' : '1x'}</button>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div class="space-y-1">
+                <div class="text-[10px] font-extrabold uppercase text-center text-teal-700">Modello studio</div>
+                ${buildVideoSlotHtml('vcModelSlot', modelMedia.url, isVerticalType(modelMedia.type, modelMedia.url), true, modelIsImg)}
+              </div>
+              <div class="space-y-1">
+                <div class="text-[10px] font-extrabold uppercase text-center text-violet-700">Paziente</div>
+                ${buildVideoSlotHtml('vcVideoSlot', ex.videocheck_url, isVert, true, false)}
+              </div>
+            </div>
+          </div>`;
+      } else {
+        mediaSection = `
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              ${modelMedia ? `<button type="button" onclick="toggleVcSideBySide('${esc(ex.id)}')" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 text-[11px] font-bold">${ICONS.grid}<span>Affianca modello</span></button>` : '<span></span>'}
+              <button type="button" onclick="toggleVcSlowMo()" id="vcSlowBtn" class="px-3 py-1.5 rounded-xl text-[11px] font-extrabold border ${STATE.vcSlowMo ? 'bg-teal-600 text-white border-teal-600' : 'bg-slate-100 text-slate-700 border-slate-200'}">Velocità: ${STATE.vcSlowMo ? '0.5x' : '1x'}</button>
+            </div>
+            ${buildVideoSlotHtml('vcVideoSlot', ex.videocheck_url, isVert, false, false)}
+          </div>`;
+      }
+
+      const canRecAudio = typeof navigator !== 'undefined' && navigator.mediaDevices && typeof MediaRecorder !== 'undefined';
+      let audioBoxHtml = '';
+      if (VC_REC.blobUrl) {
+        audioBoxHtml = `
+          <div class="p-3 rounded-2xl bg-teal-50 border border-teal-200 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-teal-900">Nota vocale pronta (${VC_REC.sec}s)</span>
+              <button type="button" onclick="clearVcAudio('${esc(ex.id)}')" class="text-[11px] font-bold text-red-600">Rimuovi</button>
+            </div>
+            <audio controls playsinline src="${VC_REC.blobUrl}" class="w-full h-9"></audio>
+          </div>`;
+      } else if (VC_REC.existingAudioUrl && !VC_REC.removedAudio) {
+        audioBoxHtml = `
+          <div class="space-y-1.5">
+            ${buildAudioPlayerSlotHtml('vcExistingAudioSlot', VC_REC.existingAudioUrl, false)}
+            <div class="flex justify-end">
+              <button type="button" onclick="clearVcAudio('${esc(ex.id)}')" class="text-[11px] font-bold text-red-600">Elimina o sostituisci audio</button>
+            </div>
+          </div>`;
+      } else if (canRecAudio) {
+        audioBoxHtml = `
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-extrabold text-slate-800">Feedback vocale (max 15s)</div>
+              <div id="vcRecStatus" class="text-[10px] text-slate-500">${VC_REC.recording ? `Registrazione in corso... 0:${String(VC_REC.sec).padStart(2, '0')} / 0:15` : 'Registra una nota rapida invece di scrivere'}</div>
+            </div>
+            ${VC_REC.recording ? `
+              <button type="button" onclick="stopVcAudioRecord('${esc(ex.id)}')" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-extrabold animate-pulse">
+                ${ICONS.stop}<span>Stop</span>
+              </button>` : `
+              <button type="button" onclick="startVcAudioRecord('${esc(ex.id)}')" class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-extrabold active:scale-95">
+                ${ICONS.mic}<span>Registra</span>
+              </button>`}
+          </div>`;
+      }
 
       openSheet(`Video-Check: ${p ? p.nome : ''}`, `
         <div class="space-y-3.5">
-          <div><div class="text-sm font-extrabold text-slate-900">${esc(ex.titolo)}</div><div class="text-[11px] text-slate-500">Inviato ${ex.videocheck_at ? formatDateTime(ex.videocheck_at) : ''}</div></div>
-          ${videoHtml}
           <div>
-            <label class="block text-xs font-bold text-slate-600 mb-1">Il tuo feedback</label>
-            <textarea id="vcFeedbackInp" rows="2" placeholder="es. Ottimo controllo! Tieni la discesa lenta." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs">${esc(ex.videocheck_feedback || '')}</textarea>
+            <div class="text-sm font-extrabold text-slate-900">${esc(ex.titolo)}</div>
+            <div class="text-[11px] text-slate-500">Inviato ${ex.videocheck_at ? formatDateTime(ex.videocheck_at) : ''}</div>
           </div>
-          <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer"><input id="vcAskAgain" type="checkbox" class="w-4 h-4 accent-violet-600" /><span>Richiedi un altro video-check la prossima volta</span></label>
+          ${mediaSection}
+          ${audioBoxHtml}
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1.5">Feedback scritto (o preset rapidi)</label>
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-2">
+              ${PRESET_VC_FEEDBACK.map((txt, i) => `
+                <button type="button" onclick="appendVcPreset(${i})" class="shrink-0 px-2.5 py-1 rounded-xl bg-violet-50 text-violet-900 border border-violet-200/80 text-[11px] font-semibold">
+                  ${esc(txt.slice(0, 28))}${txt.length > 28 ? '...' : ''}
+                </button>`).join('')}
+            </div>
+            <textarea id="vcFeedbackInp" rows="2" placeholder="es. Ottimo controllo! Tieni la discesa lenta." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs">${esc(savedDraftFb)}</textarea>
+          </div>
+          <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 cursor-pointer"><input id="vcAskAgain" type="checkbox" ${savedDraftAgain ? 'checked' : ''} class="w-4 h-4 accent-violet-600" /><span>Richiedi un altro video-check la prossima volta</span></label>
         </div>`,
         `<div class="flex gap-2">
-          <button onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-bold text-slate-600">Chiudi</button>
-          <button onclick="saveVideoCheckReview('${esc(ex.id)}')" class="flex-1 py-3 rounded-2xl bg-violet-600 text-white text-sm font-bold">Invia feedback ✓</button>
+          <button onclick="resetVcRecorderState(false); closeModal();" class="flex-1 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-bold text-slate-600">Chiudi</button>
+          <button id="vcSaveBtn" onclick="saveVideoCheckReview('${esc(ex.id)}')" class="flex-1 py-3 rounded-2xl bg-violet-600 text-white text-sm font-extrabold disabled:opacity-50">Invia feedback ✓</button>
         </div>`);
 
-      if (!pending && ex.videocheck_url) hydrateVideoSlot('vcVideoSlot', ex.videocheck_url, true, false);
+      if (!pending && ex.videocheck_url) {
+        hydrateVideoSlot('vcVideoSlot', ex.videocheck_url, true, STATE.vcSideBySide && Boolean(modelMedia));
+      }
+      if (STATE.vcSideBySide && modelMedia) {
+        hydrateVideoSlot('vcModelSlot', modelMedia.url, true, true);
+      }
+      if (VC_REC.existingAudioUrl && !VC_REC.removedAudio && !VC_REC.blobUrl) {
+        hydrateAudioSlot('vcExistingAudioSlot', VC_REC.existingAudioUrl, true, false);
+      }
+      setTimeout(applyVcPlaybackRate, 350);
+    }
+
+    function toggleVcSideBySide(exId) {
+      STATE.vcSideBySide = !STATE.vcSideBySide;
+      openReviewVideoCheckModal(exId, true);
+    }
+
+    function applyVcPlaybackRate() {
+      const rate = STATE.vcSlowMo ? 0.5 : 1;
+      ['vcVideoSlot_vid', 'vcModelSlot_vid'].forEach(id => {
+        const v = document.getElementById(id);
+        if (v) v.playbackRate = rate;
+      });
+    }
+
+    function toggleVcSlowMo() {
+      STATE.vcSlowMo = !STATE.vcSlowMo;
+      applyVcPlaybackRate();
+      const btn = document.getElementById('vcSlowBtn');
+      if (btn) {
+        btn.textContent = `Velocità: ${STATE.vcSlowMo ? '0.5x' : '1x'}`;
+        btn.className = 'px-3 py-1.5 rounded-xl text-[11px] font-extrabold border ' +
+          (STATE.vcSlowMo ? 'bg-teal-600 text-white border-teal-600' : 'bg-slate-100 text-slate-700 border-slate-200');
+      }
+    }
+
+    function appendVcPreset(idx) {
+      const el = document.getElementById('vcFeedbackInp');
+      const txt = PRESET_VC_FEEDBACK[idx];
+      if (!el || !txt) return;
+      el.value = el.value.trim() ? (el.value.trim() + ' ' + txt) : txt;
+    }
+
+    async function startVcAudioRecord(exId) {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const candidates = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'];
+        let mime = '';
+        for (const c of candidates) {
+          if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(c)) { mime = c; break; }
+        }
+        const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        VC_REC.stream = stream;
+        VC_REC.recorder = rec;
+        VC_REC.chunks = [];
+        VC_REC.mimeType = (mime || rec.mimeType || 'audio/mp4').split(';')[0];
+        VC_REC.recording = true;
+        VC_REC.sec = 0;
+
+        rec.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) VC_REC.chunks.push(ev.data); };
+        rec.onstop = () => {
+          if (VC_REC.timerId) { clearInterval(VC_REC.timerId); VC_REC.timerId = null; }
+          try { if (VC_REC.stream) VC_REC.stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+          VC_REC.recording = false;
+          if (VC_REC.chunks.length > 0) {
+            VC_REC.blob = new Blob(VC_REC.chunks, { type: VC_REC.mimeType });
+            VC_REC.blobUrl = URL.createObjectURL(VC_REC.blob);
+          }
+          openReviewVideoCheckModal(exId, true);
+        };
+
+        rec.start();
+        openReviewVideoCheckModal(exId, true);
+        VC_REC.timerId = setInterval(() => {
+          VC_REC.sec++;
+          const st = document.getElementById('vcRecStatus');
+          if (st) st.textContent = `Registrazione in corso... 0:${String(VC_REC.sec).padStart(2, '0')} / 0:15`;
+          if (VC_REC.sec >= 15) stopVcAudioRecord(exId);
+        }, 1000);
+      } catch (err) {
+        showToast('Permesso microfono non disponibile su questo dispositivo.', true);
+      }
+    }
+
+    function stopVcAudioRecord(exId) {
+      if (VC_REC.timerId) { clearInterval(VC_REC.timerId); VC_REC.timerId = null; }
+      try {
+        if (VC_REC.recorder && VC_REC.recorder.state === 'recording') {
+          VC_REC.recorder.stop();
+          return;
+        }
+      } catch (e) {}
+      VC_REC.recording = false;
+      openReviewVideoCheckModal(exId, true);
+    }
+
+    function clearVcAudio(exId) {
+      const hadExisting = Boolean(VC_REC.existingAudioUrl);
+      resetVcRecorderState(false);
+      if (hadExisting) VC_REC.removedAudio = true;
+      openReviewVideoCheckModal(exId, true);
     }
 
     function saveVideoCheckReview(exId) {
+      if (VC_REC.recording) return showToast('Ferma prima la registrazione vocale.', true);
       const fb = document.getElementById('vcFeedbackInp').value.trim();
       const again = document.getElementById('vcAskAgain').checked;
-      const ex = STATE.schedules.find(e => e.id === exId);
-      if (ex) { ex.videocheck_visto = true; ex.videocheck_feedback = fb; ex.richiedi_videocheck = again; }
-      closeModal(); render(); showToast('Feedback inviato'); setSyncing(1);
+      const btn = document.getElementById('vcSaveBtn');
+
+      const finalize = (finalAudioUrl) => {
+        const ex = STATE.schedules.find(e => e.id === exId);
+        if (ex) {
+          ex.videocheck_visto = true;
+          ex.videocheck_feedback = fb;
+          ex.richiedi_videocheck = again;
+          if (finalAudioUrl !== undefined) ex.videocheck_audio_url = finalAudioUrl;
+        }
+        resetVcRecorderState(false);
+        closeModal(); render(); showToast('Feedback inviato ✓'); setSyncing(1);
+        gasRun()
+          .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
+          .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+          .apiReviewVideoCheck(STATE.adminPin, exId, fb, again, finalAudioUrl);
+      };
+
+      if (VC_REC.blob) {
+        if (btn) { btn.disabled = true; btn.textContent = 'Caricamento audio...'; }
+        const ext = VC_REC.mimeType.includes('webm') ? 'webm' : (VC_REC.mimeType.includes('ogg') ? 'ogg' : 'm4a');
+        const blobRef = VC_REC.blob;
+        const reader = new FileReader();
+        reader.onerror = () => { if (btn) { btn.disabled = false; btn.textContent = 'Invia feedback ✓'; } showToast('Errore lettura audio.', true); };
+        reader.onload = () => {
+          const base64 = String(reader.result).split(',')[1];
+          gasRun()
+            .withSuccessHandler(res => {
+              MEDIA_BLOB_CACHE[res.previewUrl] = { blobUrl: URL.createObjectURL(blobRef), mediaKind: 'audio' };
+              finalize(res.previewUrl);
+            })
+            .withFailureHandler(err => {
+              if (btn) { btn.disabled = false; btn.textContent = 'Invia feedback ✓'; }
+              showToast('Errore upload audio: ' + err.message, true);
+            })
+            .apiUploadFeedbackAudio(STATE.adminPin, 'feedback.' + ext, VC_REC.mimeType, base64);
+        };
+        reader.readAsDataURL(blobRef);
+      } else if (VC_REC.removedAudio) {
+        finalize('');
+      } else {
+        finalize(undefined);
+      }
+    }
+
+    /* ===========================
+       TEMPLATE DI FASE IN 1 TAP (v5.1)
+       =========================== */
+
+    function openPhaseTemplatesModal(faseId) {
+      const f = STATE.fasi.find(x => x.id === faseId);
+      if (!f) return;
+      const list = STATE.phaseTemplates || [];
+
+      openSheet(`Template per Fase ${f.numero}`, `
+        <div class="space-y-3">
+          <p class="text-xs text-slate-500">Popola in 1 tap la fase con un pacchetto completo di esercizi (poi puoi aggiungere foto o personalizzare i criteri).</p>
+          ${list.length === 0 ? `<div class="py-8 text-center text-xs text-slate-400">Nessun template salvato. Puoi salvare qualsiasi fase già creata usando l'icona Salva.</div>` : list.map(tpl => {
+            const exList = tpl.exercises || [];
+            return `
+              <div class="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="px-2 py-0.5 rounded-md bg-teal-50 text-teal-800 text-[10px] font-extrabold">${esc(tpl.categoria)}</span>
+                      <span class="text-[10px] font-bold text-slate-400">${exList.length} es. · ${esc(getFreqMeta(tpl.frequenza).short)}</span>
+                    </div>
+                    <div class="text-sm font-extrabold text-slate-900 mt-1">${esc(tpl.titolo)}</div>
+                    ${tpl.descrizione ? `<p class="text-[11px] text-slate-500 mt-0.5">${esc(tpl.descrizione)}</p>` : ''}
+                  </div>
+                  <button type="button" onclick="deletePhaseTemplate('${esc(tpl.id)}','${esc(faseId)}')" class="p-1.5 rounded-xl bg-white border border-slate-200 text-red-500 shrink-0" title="Elimina template">${ICONS.trash}</button>
+                </div>
+                <div class="space-y-1">
+                  ${exList.map((ex, i) => `<div class="text-[11px] text-slate-700 flex items-center gap-1.5"><span class="w-4 h-4 rounded bg-white border border-slate-200 text-[10px] font-bold flex items-center justify-center shrink-0">${i + 1}</span><span class="truncate">${esc(ex.titolo)}</span></div>`).join('')}
+                </div>
+                <div class="grid grid-cols-2 gap-2 pt-1">
+                  <button type="button" onclick="applyPhaseTemplate('${esc(faseId)}','${esc(tpl.id)}',false)" class="py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-bold active:scale-95">+ Aggiungi</button>
+                  <button type="button" onclick="applyPhaseTemplate('${esc(faseId)}','${esc(tpl.id)}',true)" class="py-2 rounded-xl bg-teal-600 text-white text-xs font-extrabold active:scale-95">Applica pacchetto</button>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>`);
+    }
+
+    function applyPhaseTemplate(faseId, templateId, replaceCurrent) {
+      const existingCount = getFaseExercises(faseId).filter(e => !e.completato).length;
+      if (replaceCurrent && existingCount > 0 && !confirm('Sostituire gli esercizi attualmente presenti in questa fase con quelli del template?')) return;
+      closeModal(); setSyncing(1);
       gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
+        .withSuccessHandler(bundle => {
+          setSyncing(-1); applyBundle(bundle); render();
+          showToast(replaceCurrent ? 'Pacchetto template applicato ✓' : 'Esercizi del template aggiunti ✓');
+        })
         .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
-        .apiReviewVideoCheck(STATE.adminPin, exId, fb, again);
+        .apiApplyPhaseTemplate(STATE.adminPin, faseId, templateId, Boolean(replaceCurrent));
+    }
+
+    function deletePhaseTemplate(templateId, faseId) {
+      if (!confirm('Eliminare questo template dalla libreria dello studio?')) return;
+      STATE.phaseTemplates = STATE.phaseTemplates.filter(t => t.id !== templateId);
+      openPhaseTemplatesModal(faseId);
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); showToast('Template eliminato'); })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiDeletePhaseTemplate(STATE.adminPin, templateId);
+    }
+
+    function openSavePhaseTemplateModal(faseId) {
+      const f = STATE.fasi.find(x => x.id === faseId);
+      if (!f) return;
+      const prc = STATE.percorsi.find(r => r.id === f.percorso_id);
+      const exCount = getFaseExercises(faseId).filter(e => !e.completato).length;
+      const suggestedTitle = prc && prc.titolo.toLowerCase() !== 'percorso principale'
+        ? `${prc.titolo} · Fase ${f.numero}`
+        : `Fase ${f.numero} · ${f.titolo}`;
+
+      openSheet('Salva fase come Template', `
+        <div class="space-y-3.5">
+          <div class="p-3 rounded-2xl bg-teal-50 border border-teal-200/80 text-xs text-teal-950">
+            Verranno salvati i <strong>${exCount} esercizi attivi</strong> di questa fase (inclusi criteri, cue ed eventuali foto/video) come modello riutilizzabile su qualsiasi paziente.
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Nome del template</label>
+            <input id="tplTitolo" value="${esc(suggestedTitle)}" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-semibold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Distretto / Categoria</label>
+            <input id="tplCat" value="Studio" placeholder="es. Colonna, Spalla, Ginocchio, Runner..." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-semibold" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Descrizione breve (opzionale)</label>
+            <textarea id="tplDesc" rows="2" placeholder="Indicazioni cliniche su quando usare questo pacchetto..." class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-2xl text-xs"></textarea>
+          </div>
+        </div>`,
+        `<div class="flex gap-2">
+          <button onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-bold text-slate-600">Annulla</button>
+          <button onclick="submitSavePhaseTemplate('${esc(faseId)}')" class="flex-1 py-3 rounded-2xl bg-teal-600 text-white text-sm font-extrabold">Salva template ✓</button>
+        </div>`);
+    }
+
+    function submitSavePhaseTemplate(faseId) {
+      const f = STATE.fasi.find(x => x.id === faseId);
+      const titolo = document.getElementById('tplTitolo').value.trim();
+      if (!titolo) return showToast('Inserisci un nome per il template', true);
+      const payload = {
+        titolo: titolo,
+        categoria: document.getElementById('tplCat').value.trim() || 'Studio',
+        descrizione: document.getElementById('tplDesc').value.trim(),
+        frequenza: f ? f.frequenza : 'giorni_alterni',
+        source_fase_id: faseId
+      };
+      closeModal(); setSyncing(1);
+      gasRun()
+        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); showToast('Template salvato in libreria ✓'); })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiSavePhaseTemplate(STATE.adminPin, payload);
+    }
+
+    /* ===========================
+       REPORT CLINICO PDF / STAMPA IN 1 TAP (v5.1)
+       =========================== */
+
+    function openClinicalReportView(patientId, percorsoId) {
+      const p = STATE.patients.find(x => x.id === patientId);
+      const prc = STATE.percorsi.find(r => r.id === percorsoId);
+      if (!p || !prc) return showToast('Percorso non trovato.', true);
+
+      const fasi = getPercorsoFasi(prc.id);
+      const logs = STATE.logs.filter(l => l.percorso_id === prc.id).sort((a, b) => a.date_iso.localeCompare(b.date_iso));
+      const bmLogs = STATE.benchmarkLogs.filter(b => b.percorso_id === prc.id).sort((a, b) => a.date_iso.localeCompare(b.date_iso));
+      const trend = analyzeClinicalTrend(logs, prc.benchmarks || [], bmLogs);
+
+      const firstLog = logs[0] || null;
+      const lastLog = logs[logs.length - 1] || null;
+      const painSummary = (firstLog && lastLog)
+        ? `${firstLog.post_pain}/10 → ${lastLog.post_pain}/10`
+        : (lastLog ? `${lastLog.post_pain}/10` : 'N/D');
+      const totalMin = Math.round(logs.reduce((acc, l) => acc + (Number(l.duration_sec) || 0), 0) / 60);
+      const todayFmt = new Date().toLocaleDateString('it-IT', { day: '2-digit', month: 'long', year: 'numeric' });
+
+      // Chart: primo benchmark con >=2 misure, altrimenti sessioni
+      let chartTitle = 'Andamento Sessioni (Durata vs Sintomi)';
+      let chartSvg = renderDualSvgChart(
+        logs.slice(-14).map(l => ({ dateIso: l.date_iso, capVal: Math.max(0.5, Math.round((l.duration_sec / 60) * 10) / 10), symVal: l.post_pain, isRed: l.has_red })),
+        'Durata (min)'
+      );
+      if (prc.benchmarks && prc.benchmarks.length > 0) {
+        const primaryBm = prc.benchmarks[0];
+        const series = bmLogs.filter(x => x.benchmark_id === primaryBm.id);
+        if (series.length >= 1) {
+          chartTitle = `Benchmark Funzionale: ${primaryBm.nome} (${primaryBm.unita}) vs Sintomi`;
+          chartSvg = renderDualSvgChart(
+            series.map(x => ({ dateIso: x.date_iso, capVal: x.valore, symVal: x.sintomi, isRed: x.sintomi >= 7 })),
+            `${primaryBm.nome} (${primaryBm.unita})`
+          );
+        }
+      }
+
+      const recentNotes = logs.filter(l => l.note && l.note.trim()).slice(-4).reverse();
+
+      const root = document.getElementById('report-root');
+      root.innerHTML = `
+        <div class="fixed inset-0 z-50 bg-slate-900/75 overflow-y-auto animate-fade">
+          <div class="no-print sticky top-0 z-10 bg-slate-900/95 backdrop-blur-md text-white px-4 py-3 flex items-center justify-between border-b border-slate-800">
+            <div class="text-xs font-bold truncate">Anteprima Report Clinico</div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button type="button" onclick="window.print()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-teal-500 text-slate-950 text-xs font-extrabold active:scale-95">
+                ${ICONS.printer}<span>Stampa / Salva PDF</span>
+              </button>
+              <button type="button" onclick="closeClinicalReportView()" class="px-3 py-2 rounded-xl bg-slate-800 text-slate-200 text-xs font-bold">Chiudi</button>
+            </div>
+          </div>
+
+          <div class="report-paper max-w-2xl mx-auto my-5 bg-white rounded-3xl shadow-2xl border border-slate-200 p-7 text-slate-900">
+            <!-- Header editoriale -->
+            <div class="flex items-start justify-between gap-4 pb-5 border-b-2 border-slate-900">
+              <div>
+                <div class="text-[10px] font-extrabold uppercase tracking-[0.2em] text-teal-700">Report Riabilitazione Domiciliare</div>
+                <h1 class="text-xl font-extrabold text-slate-900 mt-1">${esc(STATE.studioName)}</h1>
+                ${STATE.config.therapist_whatsapp ? `<div class="text-[11px] text-slate-500 mt-0.5">Contatto studio: +${esc(STATE.config.therapist_whatsapp)}</div>` : ''}
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Data report</div>
+                <div class="text-xs font-bold text-slate-700 mt-0.5">${esc(todayFmt)}</div>
+              </div>
+            </div>
+
+            <!-- Anagrafica & Percorso -->
+            <div class="grid grid-cols-2 gap-4 py-4 border-b border-slate-200">
+              <div>
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Paziente</div>
+                <div class="text-base font-extrabold text-slate-900 mt-0.5">${esc(p.nome)}</div>
+              </div>
+              <div>
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Percorso Clinico</div>
+                <div class="text-base font-extrabold text-teal-800 mt-0.5">${esc(prc.titolo)}</div>
+                <div class="text-[11px] text-slate-500">Inizio: ${formatDateShort(prc.created_at)}${prc.stato === 'concluso' ? ` · Concluso: ${formatDateShort(prc.closed_at)}` : ' · In corso'}</div>
+              </div>
+            </div>
+
+            ${prc.obiettivo_clinico ? `
+              <div class="py-3 border-b border-slate-100 text-xs">
+                <strong class="text-slate-700">Obiettivo condiviso:</strong> <span class="text-slate-600">${esc(prc.obiettivo_clinico)}</span>
+              </div>` : ''}
+
+            <!-- KPI Sintesi -->
+            <div class="grid grid-cols-3 gap-3 my-5 print-break-inside-avoid">
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                <div class="text-[10px] font-extrabold uppercase text-slate-400">Sessioni svolte</div>
+                <div class="text-xl font-extrabold text-slate-900 mt-1">${logs.length}</div>
+                <div class="text-[10px] text-slate-500">~${totalMin} min totali</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                <div class="text-[10px] font-extrabold uppercase text-slate-400">Sintomi post</div>
+                <div class="text-xl font-extrabold text-teal-700 mt-1">${esc(painSummary)}</div>
+                <div class="text-[10px] text-slate-500">Prima → Ultima</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                <div class="text-[10px] font-extrabold uppercase text-slate-400">Fasi percorso</div>
+                <div class="text-xl font-extrabold text-slate-900 mt-1">${fasi.length}</div>
+                <div class="text-[10px] text-slate-500">${esc(trend.title)}</div>
+              </div>
+            </div>
+
+            <!-- Grafico Andamento -->
+            <div class="mb-6 print-break-inside-avoid">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">${esc(chartTitle)}</div>
+              ${chartSvg}
+              <p class="text-[11px] text-slate-600 mt-2"><strong>Sintesi andamento:</strong> ${esc(trend.title)} — ${esc(trend.subtitle)}</p>
+            </div>
+
+            <!-- Progressione Fasi ed Esercizi -->
+            <div class="mb-6">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2.5">Progressione del Protocollo</div>
+              <div class="space-y-3">
+                ${fasi.map(f => {
+                  const fEx = getFaseExercises(f.id);
+                  const fSessions = logs.filter(l => l.fase_id === f.id).length;
+                  return `
+                    <div class="p-3.5 rounded-2xl border border-slate-200 print-break-inside-avoid">
+                      <div class="flex items-center justify-between gap-2 mb-1.5">
+                        <div class="text-sm font-extrabold text-slate-900">Fase ${f.numero} · ${esc(f.titolo)}</div>
+                        <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${f.stato === 'attiva' ? 'bg-teal-50 text-teal-800' : 'bg-slate-100 text-slate-600'}">${f.stato === 'attiva' ? 'Attiva' : 'Completata'} · ${esc(getFreqMeta(f.frequenza).short)}</span>
+                      </div>
+                      <div class="text-[11px] text-slate-500 mb-2">Avviata il ${formatDateShort(f.created_at)}${f.closed_at ? ` · Conclusa il ${formatDateShort(f.closed_at)}` : ''} · ${fSessions} session${fSessions === 1 ? 'e' : 'i'}</div>
+                      ${f.note_chiusura ? `<div class="text-[11px] text-slate-700 italic mb-2">Nota fase: "${esc(f.note_chiusura)}"</div>` : ''}
+                      ${fEx.length === 0 ? '<div class="text-[11px] text-slate-400">Nessun esercizio registrato.</div>' : `
+                        <ul class="space-y-1 text-xs text-slate-700">
+                          ${fEx.map((ex, i) => `
+                            <li class="flex items-baseline gap-2">
+                              <span class="font-extrabold text-teal-700 text-[11px]">${i + 1}.</span>
+                              <span><strong>${esc(ex.titolo)}</strong>${ex.criterio_stop ? ` — ${esc(ex.criterio_stop)}` : ''}${ex.completato ? ' <em>(superato)</em>' : ''}</span>
+                            </li>`).join('')}
+                        </ul>`}
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>
+
+            ${prc.note_cliniche ? `
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 mb-5 print-break-inside-avoid">
+                <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">Note Cliniche</div>
+                <p class="text-xs text-slate-700 whitespace-pre-line">${esc(prc.note_cliniche)}</p>
+              </div>` : ''}
+
+            ${recentNotes.length > 0 ? `
+              <div class="mb-4 print-break-inside-avoid">
+                <div class="text-xs font-extrabold uppercase tracking-wider text-slate-500 mb-2">Note recenti del paziente</div>
+                <div class="space-y-1.5">
+                  ${recentNotes.map(l => `<div class="text-xs text-slate-600"><strong class="text-slate-800">${formatDateShort(l.date_iso)}:</strong> "${esc(l.note)}"</div>`).join('')}
+                </div>
+              </div>` : ''}
+
+            <div class="pt-4 mt-4 border-t border-slate-200 text-[10px] text-slate-400 flex items-center justify-between">
+              <span>${esc(STATE.studioName)}</span>
+              <span>Documento riepilogativo a uso clinico e riabilitativo</span>
+            </div>
+          </div>
+        </div>`;
+    }
+
+    function closeClinicalReportView() {
+      const root = document.getElementById('report-root');
+      if (root) root.innerHTML = '';
     }
 
     function openSettingsModal() {
@@ -3924,6 +4713,7 @@
                       ${ex.richiedi_videocheck ? `<span class="shrink-0 px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10px] font-bold">Video-check</span>` : ''}
                     </div>
                     ${ex.videocheck_feedback ? `<div class="mt-2.5 p-2.5 rounded-xl bg-teal-50 border border-teal-100 text-xs text-teal-900"><strong>Feedback:</strong> ${esc(ex.videocheck_feedback)}</div>` : ''}
+                    ${ex.videocheck_audio_url ? buildAudioPlayerSlotHtml('patHomeAud_' + ex.id, ex.videocheck_audio_url, false) : ''}
                   </div>`).join('')}
               </div>` : ''}
 
@@ -3966,17 +4756,22 @@
         }
       } else if (STATE.session.step === 'pre') {
         const pm = painMeta(STATE.session.prePain);
+        const tl = trafficLightMeta(STATE.session.prePain, STATE.session.prePain, false);
         content = `
           <div class="card rounded-3xl p-6 mt-2 animate-sheet">
             <div class="text-[11px] font-bold uppercase tracking-wider text-teal-700 mb-1">${STATE.session.isMini ? 'Mini-sessione (~2 min)' : 'Prima di iniziare'}</div>
             <h2 class="text-xl font-extrabold text-slate-900 mb-1">Come stai oggi?</h2>
-            <p class="text-xs text-slate-500 mb-6">Segna i sintomi adesso per confrontarli alla fine.</p>
-            <div class="text-center mb-5">
+            <p class="text-xs text-slate-500 mb-5">Segna i sintomi adesso per confrontarli alla fine.</p>
+            <div class="text-center mb-4">
               <div class="text-5xl font-extrabold mb-2" style="color:${pm.color}" id="prePainVal">${STATE.session.prePain}</div>
               <span class="px-3 py-1 rounded-full text-xs font-bold ${pm.bg}" id="prePainLbl">${pm.label}</span>
             </div>
-            <input type="range" min="0" max="10" value="${STATE.session.prePain}" style="color:${pm.color}" oninput="updatePainSlider('pre', this)" class="w-full mb-7" />
-            <button onclick="enterExerciseStep(0)" class="w-full py-4 rounded-2xl bg-slate-900 text-white font-extrabold text-sm shadow-md">Inizia</button>
+            <input type="range" min="0" max="10" value="${STATE.session.prePain}" style="color:${pm.color}" oninput="updatePainSlider('pre', this)" class="w-full mb-4" />
+            <div id="preTrafficBox" class="p-3.5 rounded-2xl border mb-6 ${tl.cls}">
+              <div class="flex items-center gap-2 text-xs font-extrabold mb-0.5"><span class="w-2.5 h-2.5 rounded-full ${tl.dot} shrink-0"></span><span>${esc(tl.title)}</span></div>
+              <p class="text-[11px] opacity-90 leading-relaxed">${esc(tl.text)}</p>
+            </div>
+            <button onclick="unlockSpeechSynthesis(); enterExerciseStep(0);" class="w-full py-4 rounded-2xl bg-slate-900 text-white font-extrabold text-sm shadow-md active:scale-[0.99]">Inizia</button>
           </div>`;
       } else if (STATE.session.step === 'play') {
         const s = STATE.session;
@@ -4047,59 +4842,78 @@
         window._pendingPlayerSlots = slotsToHydrate;
 
         content = `
-          <div class="mb-3">
-            <div class="flex justify-between text-[11px] font-bold text-slate-500 mb-1.5">
-              <span>${s.isMini ? 'Mini-sessione · ' : ''}Esercizio ${s.idx + 1} di ${s.list.length}</span>
-              <span>${ex.bilaterale ? 'Dx / Sx · ' : ''}${modeLabel(ex.modalita)}</span>
+          <div class="space-y-3.5 animate-fade pb-4">
+            <!-- Barra progresso immersiva -->
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-400">${s.isMini ? 'Mini-sessione · ' : ''}Esercizio ${s.idx + 1} di ${s.list.length}${ex.bilaterale ? ' · Dx/Sx' : ''}</div>
+                  <h2 class="text-lg font-extrabold text-white leading-snug truncate">${esc(ex.titolo)}</h2>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="toggleTtsEnabled()" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-[11px] font-bold border transition ${STATE.ttsEnabled ? 'bg-teal-500/20 text-teal-300 border-teal-400/40' : 'bg-white/5 text-slate-400 border-white/10'}" title="Guida vocale">
+                    ${STATE.ttsEnabled ? ICONS.volume : ICONS.mute}<span>Voce</span>
+                  </button>
+                  <button type="button" onclick="cancelSession()" class="px-3 py-2 rounded-xl bg-white/10 text-slate-300 text-xs font-bold">Esci</button>
+                </div>
+              </div>
+              <div class="w-full h-1 bg-white/10 rounded-full overflow-hidden"><div class="h-full bg-gradient-to-r from-teal-400 to-emerald-400 rounded-full transition-all" style="width:${progressPct}%"></div></div>
             </div>
-            <div class="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden"><div class="h-full bg-teal-600 rounded-full transition-all" style="width:${progressPct}%"></div></div>
-          </div>
 
-          <div class="card rounded-3xl p-4 mb-4 animate-fade">
-            <h2 class="text-lg font-extrabold text-slate-900 mb-3">${esc(ex.titolo)}</h2>
-            ${videoBlock}
+            <!-- Media protagonista -->
+            <div class="rounded-3xl bg-slate-900/90 border border-white/10 p-2.5 shadow-2xl">
+              ${videoBlock || '<div class="py-10 text-center text-xs text-slate-400">Segui le indicazioni tecniche qui sotto</div>'}
+            </div>
 
-            <div class="space-y-2 mb-3.5">
-              ${ex.criterio_stop ? `<div class="px-3.5 py-2.5 rounded-2xl bg-amber-50/90 text-xs text-amber-950 font-medium"><strong class="font-extrabold">Guida:</strong> ${esc(ex.criterio_stop)}</div>` : ''}
-              ${ex.cue ? `<div class="px-3.5 py-2.5 rounded-2xl bg-teal-50/90 text-xs text-teal-950 font-medium"><strong class="font-extrabold">Cue:</strong> ${esc(ex.cue)}</div>` : ''}
-              ${ex.videocheck_feedback ? `<div class="px-3.5 py-2.5 rounded-2xl bg-emerald-50 text-xs text-emerald-950"><strong>Feedback:</strong> ${esc(ex.videocheck_feedback)}</div>` : ''}
+            <!-- Cue, Guida e Feedback -->
+            <div class="space-y-2">
+              ${ex.criterio_stop ? `<div class="px-3.5 py-2.5 rounded-2xl bg-amber-500/15 border border-amber-400/25 text-xs text-amber-100 font-medium"><strong class="font-extrabold text-amber-300">Guida:</strong> ${esc(ex.criterio_stop)}</div>` : ''}
+              ${ex.cue ? `
+                <div class="px-3.5 py-2.5 rounded-2xl bg-teal-500/15 border border-teal-400/25 text-xs text-teal-50 font-medium flex items-start justify-between gap-2">
+                  <div><strong class="font-extrabold text-teal-300">Cue:</strong> ${esc(ex.cue)}</div>
+                  <button type="button" onclick="speakIt('${esc(ex.cue)}', true)" class="p-1.5 rounded-lg bg-teal-500/20 text-teal-300 shrink-0" title="Riascolta cue">${ICONS.volume}</button>
+                </div>` : ''}
+              ${ex.videocheck_feedback ? `<div class="px-3.5 py-2.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/25 text-xs text-emerald-100"><strong class="text-emerald-300">Feedback:</strong> ${esc(ex.videocheck_feedback)}</div>` : ''}
+              ${ex.videocheck_audio_url ? buildAudioPlayerSlotHtml('playAud_' + ex.id, ex.videocheck_audio_url, true) : ''}
             </div>
 
             ${ex.richiedi_videocheck ? `
-              <div class="p-3.5 rounded-2xl bg-violet-50 border border-violet-200 mb-3.5">
-                <div class="text-xs font-extrabold text-violet-900 mb-1.5">Video-Check richiesto (8-10s)</div>
+              <div class="p-3.5 rounded-2xl bg-violet-500/15 border border-violet-400/30">
+                <div class="text-xs font-extrabold text-violet-200 mb-1.5">Video-Check richiesto (8-10s)</div>
                 <label class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-violet-600 text-white text-xs font-bold cursor-pointer active:scale-[0.98]">
                   ${ICONS.video}<span>Registra e invia</span>
                   <input type="file" accept="video/*" capture="user" class="hidden" onchange="handlePatientVideoCheckUpload(this, '${esc(ex.id)}')" />
                 </label>
-                <div id="vcUploadStatus" class="text-[11px] font-bold text-violet-700 mt-1.5 text-center"></div>
+                <div id="vcUploadStatus" class="text-[11px] font-bold text-violet-300 mt-1.5 text-center"></div>
               </div>` : ''}
 
             ${ex.modalita === 'tempo' ? `
-              <div class="p-4 rounded-2xl bg-slate-900 text-white text-center mb-4">
+              <div class="p-4 rounded-3xl bg-white/5 border border-white/10 text-center">
                 <div class="text-[11px] font-bold uppercase tracking-wider text-teal-300" id="timerPhaseLabel">
-                  ${s.running ? (s.phase === 'rest' ? 'Recupero' : (s.phase === 'switch' ? 'Cambia lato' : `Serie ${s.serieCurr}/${ex.serie}${ex.bilaterale ? ' · Lato ' + s.side : ''}`)) : 'Timer guidato'}
+                  ${s.running ? (s.phase === 'rest' ? 'Recupero' : (s.phase === 'switch' ? 'Cambia lato' : `Serie ${s.serieCurr}/${ex.serie}${ex.bilaterale ? ' · Lato ' + s.side : ''}`)) : `Timer guidato · ${ex.serie} serie x ${ex.durata_sec}s`}
                 </div>
-                <div class="text-4xl font-mono font-extrabold my-1.5" id="timerDisplay">${formatDuration(s.timeLeft)}</div>
-                <button onclick="toggleGuidedTimer()" class="mt-1 px-6 py-2.5 rounded-xl bg-teal-500 text-white text-xs font-extrabold active:scale-95">${s.running ? 'Pausa' : 'Avvia timer'}</button>
+                <div class="text-5xl font-mono font-extrabold text-white my-2 tracking-tight" id="timerDisplay">${formatDuration(s.timeLeft)}</div>
+                <button onclick="toggleGuidedTimer()" class="mt-1 px-7 py-3 rounded-2xl bg-gradient-to-r from-teal-400 to-emerald-400 text-slate-950 text-xs font-extrabold shadow-lg active:scale-95">${s.running ? 'Pausa' : 'Avvia timer'}</button>
               </div>` : `
-              <div class="px-3.5 py-2 rounded-2xl bg-slate-50 flex items-center justify-between mb-4">
-                <span class="text-xs font-semibold text-slate-500">Tempo attivo</span>
-                <span class="font-mono font-extrabold text-sm text-slate-800" id="upTimerDisplay">${formatDuration(s.elapsedEx)}</span>
+              <div class="px-4 py-2.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
+                <span class="text-xs font-semibold text-slate-400">Tempo attivo</span>
+                <span class="font-mono font-extrabold text-sm text-teal-300" id="upTimerDisplay">${formatDuration(s.elapsedEx)}</span>
               </div>`}
 
             ${s.pianoBShown ? `
-              <div class="p-4 rounded-2xl bg-red-50 border border-red-200 animate-fade">
-                <div class="text-xs font-extrabold text-red-800 uppercase mb-1">Piano B</div>
-                <p class="text-xs text-red-900 leading-relaxed mb-3.5">${esc(s.pianoB || 'Hai fatto bene a fermarti. Salta questo esercizio e passa al successivo solo se ben tollerato.')}</p>
+              <div class="p-4 rounded-3xl bg-red-950/80 border border-red-500/40 animate-fade">
+                <div class="text-xs font-extrabold text-red-300 uppercase mb-1">Piano B</div>
+                <p class="text-xs text-red-100 leading-relaxed mb-3.5">${esc(s.pianoB || 'Hai fatto bene a fermarti. Salta questo esercizio e passa al successivo solo se ben tollerato.')}</p>
                 ${p.allow_patient_whatsapp ? `<button onclick="openPatientWaRed()" class="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold mb-2">${ICONS.wa}<span>Avvisa il Dott. Rossetti</span></button>` : ''}
-                <button onclick="advanceAfterOutcome('red')" class="w-full py-3 rounded-xl bg-red-700 text-white text-xs font-extrabold">Ho capito, prosegui</button>
+                <button onclick="advanceAfterOutcome('red')" class="w-full py-3 rounded-xl bg-red-600 text-white text-xs font-extrabold">Ho capito, prosegui</button>
               </div>` : `
-              <div class="text-xs font-bold text-slate-400 mb-2 text-center">Com'è andata?</div>
-              <div class="space-y-2">
-                <button onclick="advanceAfterOutcome('green')" class="w-full py-3.5 rounded-2xl bg-emerald-600 text-white text-sm font-extrabold shadow-sm active:scale-[0.98]">Tollerato bene</button>
-                <button onclick="advanceAfterOutcome('yellow')" class="w-full py-3.5 rounded-2xl bg-amber-500 text-white text-sm font-extrabold shadow-sm active:scale-[0.98]">Fastidio gestibile</button>
-                <button onclick="triggerRedOutcome()" class="w-full py-3.5 rounded-2xl bg-red-50 text-red-700 text-xs font-extrabold active:scale-[0.98]">Mi sono fermato prima</button>
+              <div class="pt-1">
+                <div class="text-[11px] font-bold text-slate-400 mb-2 text-center">Com'è andata?</div>
+                <div class="grid grid-cols-2 gap-2 mb-2">
+                  <button onclick="advanceAfterOutcome('green')" class="py-3.5 rounded-2xl bg-emerald-500 text-slate-950 text-sm font-extrabold shadow-lg active:scale-[0.98]">Tollerato bene</button>
+                  <button onclick="advanceAfterOutcome('yellow')" class="py-3.5 rounded-2xl bg-amber-400 text-slate-950 text-sm font-extrabold shadow-lg active:scale-[0.98]">Fastidio gestibile</button>
+                </div>
+                <button onclick="triggerRedOutcome()" class="w-full py-3 rounded-2xl bg-red-500/15 border border-red-500/30 text-red-300 text-xs font-extrabold active:scale-[0.98]">Mi sono fermato prima</button>
               </div>`}
           </div>`;
       } else if (STATE.session.step === 'post') {
@@ -4115,7 +4929,14 @@
               <div class="text-5xl font-extrabold mb-2" style="color:${pm.color}" id="postPainVal">${s.postPain}</div>
               <span class="px-3 py-1 rounded-full text-xs font-bold ${pm.bg}" id="postPainLbl">${pm.label}</span>
             </div>
-            <input type="range" min="0" max="10" value="${s.postPain}" style="color:${pm.color}" oninput="updatePainSlider('post', this)" class="w-full mb-6" />
+            <input type="range" min="0" max="10" value="${s.postPain}" style="color:${pm.color}" oninput="updatePainSlider('post', this)" class="w-full mb-4" />
+            ${(() => {
+              const tl = trafficLightMeta(s.postPain, s.prePain, true);
+              return `<div id="postTrafficBox" class="p-3.5 rounded-2xl border mb-5 ${tl.cls}">
+                <div class="flex items-center gap-2 text-xs font-extrabold mb-0.5"><span class="w-2.5 h-2.5 rounded-full ${tl.dot} shrink-0"></span><span>${esc(tl.title)}</span></div>
+                <p class="text-[11px] opacity-90 leading-relaxed">${esc(tl.text)}</p>
+              </div>`;
+            })()}
 
             <div class="mb-5">
               <label class="block text-xs font-extrabold text-slate-700 mb-2">Rispetto alle scorse volte oggi hai fatto...</label>
@@ -4138,15 +4959,17 @@
           </div>`;
       }
 
+      const isImmersivePlay = Boolean(STATE.session && STATE.session.step === 'play');
       document.getElementById('app').innerHTML = `
         ${topBanner}
-        <header class="glass border-b border-slate-200/70 px-4 py-3 flex items-center justify-between sticky top-0 z-20">
-          <div>
-            <div class="text-[10px] font-bold uppercase tracking-widest text-teal-700">${esc(STATE.studioName)}</div>
-            <h1 class="text-sm font-extrabold text-slate-900">Ciao, ${esc(firstName)}</h1>
-          </div>
-          ${STATE.session ? `<button onclick="cancelSession()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">Esci</button>` : ''}
-        </header>
+        ${isImmersivePlay ? '' : `
+          <header class="glass border-b border-slate-200/70 px-4 py-3 flex items-center justify-between sticky top-0 z-20">
+            <div>
+              <div class="text-[10px] font-bold uppercase tracking-widest text-teal-700">${esc(STATE.studioName)}</div>
+              <h1 class="text-sm font-extrabold text-slate-900">Ciao, ${esc(firstName)}</h1>
+            </div>
+            ${STATE.session ? `<button onclick="cancelSession()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">Esci</button>` : ''}
+          </header>`}
         <main class="p-4">${content}</main>`;
 
       if (window._pendingPlayerSlots && window._pendingPlayerSlots.length) {
@@ -4190,16 +5013,26 @@
       el.style.color = pm.color;
       if (which === 'pre') {
         STATE.session.prePain = val;
-        const vEl = document.getElementById('prePainVal'), lEl = document.getElementById('prePainLbl');
+        const vEl = document.getElementById('prePainVal'), lEl = document.getElementById('prePainLbl'), tEl = document.getElementById('preTrafficBox');
         if (vEl) { vEl.textContent = val; vEl.style.color = pm.color; }
         if (lEl) { lEl.textContent = pm.label; lEl.className = 'px-3 py-1 rounded-full text-xs font-bold ' + pm.bg; }
+        if (tEl) {
+          const tl = trafficLightMeta(val, val, false);
+          tEl.className = 'p-3.5 rounded-2xl border mb-6 ' + tl.cls;
+          tEl.innerHTML = `<div class="flex items-center gap-2 text-xs font-extrabold mb-0.5"><span class="w-2.5 h-2.5 rounded-full ${tl.dot} shrink-0"></span><span>${esc(tl.title)}</span></div><p class="text-[11px] opacity-90 leading-relaxed">${esc(tl.text)}</p>`;
+        }
       } else {
         STATE.session.postPain = val;
         const delta = val - STATE.session.prePain;
-        const vEl = document.getElementById('postPainVal'), lEl = document.getElementById('postPainLbl'), dEl = document.getElementById('deltaVal');
+        const vEl = document.getElementById('postPainVal'), lEl = document.getElementById('postPainLbl'), dEl = document.getElementById('deltaVal'), tEl = document.getElementById('postTrafficBox');
         if (vEl) { vEl.textContent = val; vEl.style.color = pm.color; }
         if (lEl) { lEl.textContent = pm.label; lEl.className = 'px-3 py-1 rounded-full text-xs font-bold ' + pm.bg; }
         if (dEl) dEl.textContent = 'Variazione: ' + (delta > 0 ? '+' + delta : delta);
+        if (tEl) {
+          const tl = trafficLightMeta(val, STATE.session.prePain, true);
+          tEl.className = 'p-3.5 rounded-2xl border mb-5 ' + tl.cls;
+          tEl.innerHTML = `<div class="flex items-center gap-2 text-xs font-extrabold mb-0.5"><span class="w-2.5 h-2.5 rounded-full ${tl.dot} shrink-0"></span><span>${esc(tl.title)}</span></div><p class="text-[11px] opacity-90 leading-relaxed">${esc(tl.text)}</p>`;
+        }
       }
     }
 
@@ -4217,7 +5050,7 @@
     }
 
     function exitPatientPreview() {
-      stopAllTimers(); releaseWakeLock();
+      stopAllTimers(); stopSpeech(); releaseWakeLock();
       STATE.session = null; STATE.lastCompletedSummary = null; STATE.previewReturnToAdmin = false;
       STATE.mode = 'admin'; render();
     }
@@ -4242,6 +5075,7 @@
 
     function enterExerciseStep(idx) {
       stopAllTimers();
+      stopSpeech();
       STATE.playMediaIdx = 0;
       const s = STATE.session, ex = s.list[idx];
       s.step = 'play'; s.idx = idx; s.exStartedAt = Date.now(); s.elapsedEx = 0;
@@ -4256,23 +5090,45 @@
         }, 1000);
       }
       render();
+      if (STATE.ttsEnabled) {
+        const cueLine = ex.cue || ex.criterio_stop || '';
+        speakIt(ex.titolo + (cueLine ? '. ' + cueLine : ''), true);
+      }
     }
 
     function toggleGuidedTimer() {
       const s = STATE.session, ex = s.list[s.idx];
-      if (s.running) { stopAllTimers(); s.running = false; render(); return; }
-      playBeep(880, 0.14); s.running = true;
+      if (s.running) { stopAllTimers(); stopSpeech(); s.running = false; render(); return; }
+      unlockSpeechSynthesis();
+      playBeep(880, 0.14);
+      speakIt('Via!', true);
+      s.running = true;
       s.timerId = setInterval(() => {
         s.timeLeft--;
-        if (s.timeLeft <= 3 && s.timeLeft > 0) playBeep(660, 0.08);
+        if (s.timeLeft <= 3 && s.timeLeft > 0) {
+          playBeep(660, 0.08);
+          speakIt(String(s.timeLeft), true);
+        }
         if (s.timeLeft <= 0) {
           playBeep(1040, 0.22);
           if (s.phase === 'work') {
-            if (ex.bilaterale && s.side === 1) { s.phase = 'switch'; s.timeLeft = 5; }
-            else if (s.serieCurr < (ex.serie || 1)) { s.phase = 'rest'; s.timeLeft = ex.recupero_sec || 30; }
-            else { stopAllTimers(); s.running = false; s.timeLeft = 0; }
-          } else if (s.phase === 'switch') { s.side = 2; s.phase = 'work'; s.timeLeft = ex.durata_sec || 30; }
-          else if (s.phase === 'rest') { s.serieCurr++; s.side = 1; s.phase = 'work'; s.timeLeft = ex.durata_sec || 30; }
+            if (ex.bilaterale && s.side === 1) {
+              s.phase = 'switch'; s.timeLeft = 5;
+              speakIt('Cambia lato', true);
+            } else if (s.serieCurr < (ex.serie || 1)) {
+              s.phase = 'rest'; s.timeLeft = ex.recupero_sec || 30;
+              speakIt('Recupero', true);
+            } else {
+              stopAllTimers(); s.running = false; s.timeLeft = 0;
+              speakIt('Esercizio completato, ottimo lavoro!', true);
+            }
+          } else if (s.phase === 'switch') {
+            s.side = 2; s.phase = 'work'; s.timeLeft = ex.durata_sec || 30;
+            speakIt('Via secondo lato', true);
+          } else if (s.phase === 'rest') {
+            s.serieCurr++; s.side = 1; s.phase = 'work'; s.timeLeft = ex.durata_sec || 30;
+            speakIt('Serie ' + s.serieCurr + ', via!', true);
+          }
           render(); return;
         }
         const el = document.getElementById('timerDisplay');
@@ -4341,7 +5197,7 @@
 
     function cancelSession() {
       if (!confirm('Vuoi uscire senza salvare la sessione?')) return;
-      stopAllTimers(); releaseWakeLock(); STATE.session = null; render();
+      stopAllTimers(); stopSpeech(); releaseWakeLock(); STATE.session = null; render();
     }
 
     function stopAllTimers() {
