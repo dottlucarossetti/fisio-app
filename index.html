@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0d9488" />
+  <meta name="theme-color" content="#f2f2f7" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Fisio Rossetti" />
@@ -18,42 +18,84 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <style>
+    :root {
+      --ios-bg: #F2F2F7;
+      --ios-card: #FFFFFF;
+      --ios-sep: rgba(60, 60, 67, 0.10);
+      --ios-fill: rgba(118, 118, 128, 0.12);
+      --ios-teal: #0D9488;
+      --ios-blue: #007AFF;
+      --ios-green: #34C759;
+      --ios-orange: #FF9500;
+      --ios-red: #FF3B30;
+      --ios-label: #1C1C1E;
+      --ios-secondary: #8E8E93;
+    }
     * { -webkit-tap-highlight-color: transparent; }
     body {
-      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #f4f7f9;
-      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Plus Jakarta Sans", "Segoe UI", Roboto, sans-serif;
+      background: var(--ios-bg);
+      color: var(--ios-label);
       -webkit-font-smoothing: antialiased;
+      padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px));
     }
-    .glass { background: rgba(255, 255, 255, 0.92); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
-    .card { background: #ffffff; border: 1px solid rgba(226, 232, 240, 0.85); box-shadow: 0 2px 14px -4px rgba(15, 23, 42, 0.05); }
+    .pt-safe { padding-top: max(0.75rem, env(safe-area-inset-top, 0px)); }
+    .pb-safe { padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px)); }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .glass {
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: saturate(180%) blur(20px);
+      -webkit-backdrop-filter: saturate(180%) blur(20px);
+    }
+    .card {
+      background: var(--ios-card);
+      border: 0.5px solid var(--ios-sep);
+      box-shadow: 0 2px 12px -2px rgba(0, 0, 0, 0.045), 0 1px 2px rgba(0, 0, 0, 0.02);
+    }
+    .ios-seg-track {
+      background: rgba(118, 118, 128, 0.13);
+      padding: 3px;
+      border-radius: 13px;
+    }
+    .ios-seg-active {
+      background: #FFFFFF;
+      color: #1C1C1E;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.09), 0 0.5px 1px rgba(0, 0, 0, 0.04);
+    }
+    .ios-ring-progress {
+      transition: stroke-dashoffset 0.65s cubic-bezier(.22,1,.36,1), stroke 0.25s ease;
+    }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-    .video-box { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #0f172a; border-radius: 1rem; overflow: hidden; }
-    .video-box-v { position: relative; width: 100%; max-width: 290px; margin-left: auto; margin-right: auto; aspect-ratio: 9 / 16; background: #0f172a; border-radius: 1rem; overflow: hidden; }
+    .video-box { position: relative; width: 100%; aspect-ratio: 16 / 9; background: #000000; border-radius: 1.15rem; overflow: hidden; }
+    .video-box-v { position: relative; width: 100%; max-width: 290px; margin-left: auto; margin-right: auto; aspect-ratio: 9 / 16; background: #000000; border-radius: 1.15rem; overflow: hidden; }
     .video-box iframe, .video-box-v iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-    .photo-box { position: relative; width: 100%; max-height: 460px; background: #0f172a; border-radius: 1rem; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+    .photo-box { position: relative; width: 100%; max-height: 460px; background: #000000; border-radius: 1.15rem; overflow: hidden; display: flex; align-items: center; justify-content: center; }
     .toggle-track { transition: background-color 0.2s ease; }
     .toggle-thumb { transition: transform 0.2s cubic-bezier(.4,0,.2,1); }
-    @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    @keyframes slideUp { from { transform: translateY(22px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-    .animate-sheet { animation: slideUp 0.22s cubic-bezier(.16,1,.3,1); }
-    .animate-fade { animation: fadeIn 0.18s ease-out; }
-    input[type="range"] { -webkit-appearance: none; appearance: none; height: 10px; border-radius: 999px; background: #e2e8f0; outline: none; }
+    .animate-sheet { animation: slideUp 0.26s cubic-bezier(.16,1,.3,1); }
+    .animate-fade { animation: fadeIn 0.2s ease-out; }
+    input[type="range"] { -webkit-appearance: none; appearance: none; height: 8px; border-radius: 999px; background: #E5E5EA; outline: none; }
     input[type="range"]::-webkit-slider-thumb {
-      -webkit-appearance: none; appearance: none; width: 28px; height: 28px; border-radius: 999px;
-      background: #ffffff; border: 4px solid currentColor; box-shadow: 0 2px 8px rgba(15,23,42,0.18); cursor: pointer;
+      -webkit-appearance: none; appearance: none; width: 26px; height: 26px; border-radius: 999px;
+      background: #ffffff; border: 3.5px solid currentColor; box-shadow: 0 2px 8px rgba(0,0,0,0.18); cursor: pointer;
     }
     .skeleton {
-      background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+      background: linear-gradient(90deg, #E5E5EA 25%, #F2F2F7 50%, #E5E5EA 75%);
       background-size: 200% 100%;
       animation: shimmer 1.25s infinite linear;
     }
     @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
     .photo-canvas { touch-action: none; user-select: none; -webkit-user-select: none; }
-    body.immersive-mode { background: #020617; color: #f8fafc; padding-bottom: 1.5rem; }
+    body.immersive-mode {
+      background: #000000;
+      color: #F8FAFC;
+      padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
+    }
     @media print {
-      body { background: #ffffff !important; color: #0f172a !important; padding: 0 !important; margin: 0 !important; }
+      body { background: #ffffff !important; color: #1C1C1E !important; padding: 0 !important; margin: 0 !important; }
       #app, #modal-root, #photo-editor-root, #sync-pill, #toast, .no-print { display: none !important; }
       #report-root { display: block !important; position: static !important; background: #ffffff !important; padding: 0 !important; }
       .report-paper { box-shadow: none !important; border: 0 !important; max-width: 100% !important; margin: 0 !important; padding: 12mm 10mm !important; }
@@ -61,12 +103,12 @@
     }
   </style>
 </head>
-<body class="min-h-screen pb-28">
+<body class="min-h-screen">
   <div id="app" class="max-w-lg mx-auto"></div>
   <div id="modal-root"></div>
   <div id="photo-editor-root"></div>
   <div id="report-root"></div>
-  <div id="sync-pill" class="fixed top-3 right-3 z-50 hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/90 text-white text-[11px] font-semibold shadow-lg">
+  <div id="sync-pill" class="fixed top-3 right-3 z-50 hidden items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#1C1C1E]/90 backdrop-blur-md text-white text-[11px] font-semibold shadow-lg">
     <span class="w-2 h-2 rounded-full bg-teal-400 animate-pulse"></span>
     <span>Sincronizzazione...</span>
   </div>
@@ -1504,38 +1546,269 @@
       return { kind: 'baseline', title: 'Punto di partenza', subtitle: 'Bastano 2 sessioni o 2 misure in questo percorso per tracciare il trend.', badgeCls: 'bg-slate-100 text-slate-600 border-slate-200', cardCls: 'bg-slate-50 border-slate-200 text-slate-700' };
     }
 
+    /* ===========================
+       COMPONENTI VISIVI APPLE HEALTH / iOS (v5.3)
+       =========================== */
+
+    const CHART_INSPECT_STORE = {};
+
+    function formatTodayHeaderDate() {
+      const str = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'short' });
+      return str.charAt(0).toUpperCase() + str.slice(1);
+    }
+
+    function buildSmoothSvgPath(pts) {
+      if (!pts || pts.length === 0) return '';
+      if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const cp1x = p1.x + (p2.x - p0.x) / 6;
+        const cp1y = p1.y + (p2.y - p0.y) / 6;
+        const cp2x = p2.x - (p3.x - p1.x) / 6;
+        const cp2y = p2.y - (p3.y - p1.y) / 6;
+        d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+      }
+      return d;
+    }
+
+    function inspectChartPoint(chartId, idx) {
+      const info = CHART_INSPECT_STORE[chartId];
+      const box = document.getElementById(chartId + '_tip');
+      if (!info || !box || !info.points[idx]) return;
+      const p = info.points[idx];
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <span class="font-bold text-slate-900">${formatDateShort(p.dateIso)}</span>
+        <span class="text-slate-300">·</span>
+        <span class="font-bold text-teal-700 tabular-nums">${esc(String(p.capVal))}</span>
+        <span class="text-slate-300">·</span>
+        <span class="font-bold ${p.symVal >= 6 ? 'text-red-600' : (p.symVal >= 4 ? 'text-amber-600' : 'text-emerald-600')} tabular-nums">Sintomi ${p.symVal}/10</span>`;
+    }
+
     function renderDualSvgChart(points, capLabel) {
-      if (!points || points.length === 0) return '<div class="py-10 text-center text-xs text-slate-400 bg-slate-50 rounded-2xl border border-slate-200">Nessuna misurazione ancora registrata.</div>';
-      const W = 330, H = 165, padL = 28, padR = 28, padT = 18, padB = 26;
+      if (!points || points.length === 0) return '<div class="py-10 text-center text-xs text-slate-400 bg-[#F2F2F7] rounded-2xl">Nessuna misurazione ancora registrata.</div>';
+      const cid = 'ch_' + Math.random().toString(36).slice(2, 8);
+      CHART_INSPECT_STORE[cid] = { points: points, capLabel: capLabel };
+
+      const W = 330, H = 172, padL = 28, padR = 26, padT = 18, padB = 26;
       const plotW = W - padL - padR, plotH = H - padT - padB;
-      const maxCap = Math.max(10, ...points.map(p => Number(p.capVal) || 0)) * 1.1;
+      const maxCap = Math.max(10, ...points.map(p => Number(p.capVal) || 0)) * 1.12;
       const stepX = points.length > 1 ? plotW / (points.length - 1) : 0;
       const xFor = i => points.length > 1 ? padL + i * stepX : W / 2;
       const yCap = v => padT + plotH - (Math.max(0, Number(v) || 0) / maxCap) * plotH;
       const ySym = v => padT + plotH - (Math.min(10, Math.max(0, Number(v) || 0)) / 10) * plotH;
-      const capLine = points.map((p, i) => `${xFor(i)},${yCap(p.capVal)}`).join(' ');
-      const symLine = points.map((p, i) => `${xFor(i)},${ySym(p.symVal)}`).join(' ');
-      const capArea = points.length > 1 ? `${xFor(0)},${padT + plotH} ${capLine} ${xFor(points.length - 1)},${padT + plotH}` : '';
+
+      const capPts = points.map((p, i) => ({ x: xFor(i), y: yCap(p.capVal) }));
+      const symPts = points.map((p, i) => ({ x: xFor(i), y: ySym(p.symVal) }));
+      const capPath = buildSmoothSvgPath(capPts);
+      const symPath = buildSmoothSvgPath(symPts);
+      const capAreaPath = points.length > 1
+        ? `${capPath} L ${capPts[capPts.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${capPts[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
+        : '';
 
       return `
-        <div class="bg-slate-50 rounded-2xl border border-slate-200 p-2">
-          <svg viewBox="0 0 ${W} ${H}" class="w-full h-44">
-            <defs><linearGradient id="capGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#10b981" stop-opacity="0.25"/><stop offset="100%" stop-color="#10b981" stop-opacity="0.02"/></linearGradient></defs>
-            ${[0, 5, 10].map(v => `<line x1="${padL}" y1="${ySym(v)}" x2="${W - padR}" y2="${ySym(v)}" stroke="#e2e8f0" stroke-dasharray="3" /><text x="${W - padR + 5}" y="${ySym(v) + 3}" font-size="9" font-weight="700" fill="#f59e0b">${v}</text>`).join('')}
-            <text x="4" y="${padT + 4}" font-size="8.5" font-weight="700" fill="#059669">${Math.round(maxCap)}</text>
-            <text x="4" y="${padT + plotH}" font-size="8.5" font-weight="700" fill="#059669">0</text>
-            ${capArea ? `<polygon points="${capArea}" fill="url(#capGrad)" />` : ''}
-            ${points.length > 1 ? `<polyline fill="none" stroke="#059669" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${capLine}" />` : ''}
-            ${points.length > 1 ? `<polyline fill="none" stroke="#f59e0b" stroke-width="2.4" stroke-dasharray="5 3" stroke-linecap="round" stroke-linejoin="round" points="${symLine}" />` : ''}
-            ${points.map((p, i) => `<circle cx="${xFor(i)}" cy="${yCap(p.capVal)}" r="4.5" fill="#059669" stroke="#fff" stroke-width="1.5" /><circle cx="${xFor(i)}" cy="${ySym(p.symVal)}" r="4" fill="${p.isRed ? '#dc2626' : '#f59e0b'}" stroke="#fff" stroke-width="1.5" />${(i === 0 || i === points.length - 1 || points.length <= 5) ? `<text x="${xFor(i)}" y="${H - 7}" text-anchor="middle" font-size="8.5" font-weight="600" fill="#64748b">${formatDateShort(p.dateIso)}</text>` : ''}`).join('')}
+        <div class="bg-[#F9F9FB] rounded-2xl border border-black/[0.06] p-3">
+          <div class="flex items-center justify-between gap-2 mb-1 min-h-[22px]">
+            <div class="flex items-center gap-3 text-[10px] font-bold">
+              <span class="inline-flex items-center gap-1 text-[#0D9488]"><span class="w-2.5 h-2.5 rounded-full bg-[#0D9488]"></span>${esc(capLabel)}</span>
+              <span class="inline-flex items-center gap-1 text-[#FF9500]"><span class="w-2.5 h-2.5 rounded-full bg-[#FF9500]"></span>Sintomi</span>
+            </div>
+            <div id="${cid}_tip" class="hidden px-2 py-0.5 rounded-full bg-white border border-black/[0.08] text-[10px] shadow-sm flex items-center gap-1.5"></div>
+          </div>
+          <svg viewBox="0 0 ${W} ${H}" class="w-full h-44 overflow-visible">
+            <defs>
+              <linearGradient id="${cid}_grad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#0D9488" stop-opacity="0.22"/>
+                <stop offset="100%" stop-color="#0D9488" stop-opacity="0.01"/>
+              </linearGradient>
+            </defs>
+            ${[0, 5, 10].map(v => `
+              <line x1="${padL}" y1="${ySym(v)}" x2="${W - padR}" y2="${ySym(v)}" stroke="rgba(60,60,67,0.10)" stroke-dasharray="3 3" />
+              <text x="${W - padR + 6}" y="${ySym(v) + 3}" font-size="9" font-weight="600" fill="#FF9500">${v}</text>`).join('')}
+            <text x="2" y="${padT + 4}" font-size="8.5" font-weight="700" fill="#0D9488">${Math.round(maxCap)}</text>
+            <text x="2" y="${padT + plotH}" font-size="8.5" font-weight="700" fill="#0D9488">0</text>
+            ${capAreaPath ? `<path d="${capAreaPath}" fill="url(#${cid}_grad)" />` : ''}
+            ${points.length > 1 ? `<path d="${capPath}" fill="none" stroke="#0D9488" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+            ${points.length > 1 ? `<path d="${symPath}" fill="none" stroke="#FF9500" stroke-width="2.2" stroke-dasharray="5 3.5" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+            ${points.map((p, i) => `
+              <g style="cursor:pointer" onclick="inspectChartPoint('${cid}', ${i})">
+                <circle cx="${xFor(i)}" cy="${yCap(p.capVal)}" r="12" fill="transparent" />
+                <circle cx="${xFor(i)}" cy="${yCap(p.capVal)}" r="4.5" fill="#0D9488" stroke="#FFFFFF" stroke-width="2" />
+                <circle cx="${xFor(i)}" cy="${ySym(p.symVal)}" r="3.8" fill="${p.isRed ? '#FF3B30' : '#FF9500'}" stroke="#FFFFFF" stroke-width="1.8" />
+              </g>
+              ${(i === 0 || i === points.length - 1 || points.length <= 5) ? `<text x="${xFor(i)}" y="${H - 6}" text-anchor="middle" font-size="8.5" font-weight="600" fill="#8E8E93">${formatDateShort(p.dateIso)}</text>` : ''}`).join('')}
           </svg>
-          <div class="flex items-center justify-between px-2 pt-1 text-[10px] font-bold">
-            <span class="text-emerald-700"><span class="inline-block w-3 h-1 rounded bg-emerald-600 align-middle mr-1"></span>${esc(capLabel)} (↑)</span>
-            <span class="text-amber-600"><span class="inline-block w-3 h-0.5 border-t-2 border-dashed border-amber-500 align-middle mr-1"></span>Sintomi 0-10 (↓)</span>
+          <div class="text-[10px] text-[#8E8E93] text-center mt-0.5 no-print">Tocca un punto sul grafico per i dettagli</div>
+        </div>`;
+    }
+
+    function renderActivityRingSvg(pct, color, valueText, subText, size) {
+      const s = size || 92;
+      const cx = s / 2, r = (s / 2) - 9;
+      const circ = 2 * Math.PI * r;
+      const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+      const offset = circ * (1 - clamped / 100);
+      return `
+        <div class="relative inline-flex items-center justify-center" style="width:${s}px;height:${s}px;">
+          <svg width="${s}" height="${s}" class="-rotate-90">
+            <circle cx="${cx}" cy="${cx}" r="${r}" stroke="rgba(118,118,128,0.14)" stroke-width="8.5" fill="none" />
+            <circle cx="${cx}" cy="${cx}" r="${r}" stroke="${color}" stroke-width="8.5" fill="none"
+              stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" stroke-linecap="round" class="ios-ring-progress" />
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center text-center leading-tight px-1">
+            <span class="text-base font-extrabold text-[#1C1C1E] tabular-nums tracking-tight">${esc(valueText)}</span>
+            ${subText ? `<span class="text-[10px] font-semibold text-[#8E8E93] mt-0.5">${esc(subText)}</span>` : ''}
           </div>
         </div>`;
     }
 
+    function renderPainPillsHtml(which, currentVal) {
+      const cur = Number(currentVal) || 0;
+      const pills = [];
+      for (let n = 0; n <= 10; n++) {
+        const isSel = n === cur;
+        let selCls = 'bg-[#34C759] text-white shadow-sm scale-[1.06]';
+        let idleCls = 'text-[#248A3D]';
+        if (n >= 4 && n <= 6) {
+          selCls = 'bg-[#FF9500] text-white shadow-sm scale-[1.06]';
+          idleCls = 'text-[#C96B00]';
+        } else if (n >= 7) {
+          selCls = 'bg-[#FF3B30] text-white shadow-sm scale-[1.06]';
+          idleCls = 'text-[#D70015]';
+        }
+        pills.push(`
+          <button type="button" onclick="selectPainValue('${which}', ${n})"
+            class="h-10 rounded-xl text-xs font-extrabold tabular-nums transition-all active:scale-95 ${isSel ? selCls : idleCls + ' bg-white/75'}">
+            ${n}
+          </button>`);
+      }
+      return `
+        <div id="${which}PainPills" class="grid grid-cols-11 gap-1 p-1.5 rounded-2xl bg-[#F2F2F7] border border-black/[0.05]">
+          ${pills.join('')}
+        </div>
+        <div class="flex justify-between text-[10px] font-semibold text-[#8E8E93] px-1 mt-1.5">
+          <span>Assente (0)</span>
+          <span>Moderato (5)</span>
+          <span>Intenso (10)</span>
+        </div>`;
+    }
+
+    function selectPainValue(which, val) {
+      const n = Math.max(0, Math.min(10, Number(val) || 0));
+      if (which === 'bm') {
+        const hid = document.getElementById('bmSymInp');
+        if (hid) hid.value = String(n);
+        const showEl = document.getElementById('bmSymShow');
+        if (showEl) showEl.textContent = String(n);
+        const wrap = document.getElementById('bmPainPills');
+        if (wrap) wrap.outerHTML = renderPainPillsHtml('bm', n).split('<div class="flex justify-between')[0];
+        return;
+      }
+      const pm = painMeta(n);
+      if (which === 'pre') {
+        STATE.session.prePain = n;
+        const vEl = document.getElementById('prePainVal'), lEl = document.getElementById('prePainLbl'), tEl = document.getElementById('preTrafficBox');
+        if (vEl) { vEl.textContent = n; vEl.style.color = pm.color; }
+        if (lEl) { lEl.textContent = pm.label; lEl.className = 'px-3 py-1 rounded-full text-xs font-bold ' + pm.bg; }
+        if (tEl) {
+          const tl = trafficLightMeta(n, n, false);
+          tEl.className = 'p-3.5 rounded-2xl border mb-6 ' + tl.cls;
+          tEl.innerHTML = `<div class="flex items-center gap-2 text-xs font-extrabold mb-0.5"><span class="w-2.5 h-2.5 rounded-full ${tl.dot} shrink-0"></span><span>${esc(tl.title)}</span></div><p class="text-[11px] opacity-90 leading-relaxed">${esc(tl.text)}</p>`;
+        }
+        const wrap = document.getElementById('prePainPills');
+        if (wrap) wrap.outerHTML = renderPainPillsHtml('pre', n).split('<div class="flex justify-between')[0];
+      } else {
+        STATE.session.postPain = n;
+        const delta = n - STATE.session.prePain;
+        const vEl = document.getElementById('postPainVal'), lEl = document.getElementById('postPainLbl'), dEl = document.getElementById('deltaVal'), tEl = document.getElementById('postTrafficBox');
+        if (vEl) { vEl.textContent = n; vEl.style.color = pm.color; }
+        if (lEl) { lEl.textContent = pm.label; lEl.className = 'px-3 py-1 rounded-full text-xs font-bold ' + pm.bg; }
+        if (dEl) dEl.textContent = 'Variazione: ' + (delta > 0 ? '+' + delta : delta);
+        if (tEl) {
+          const tl = trafficLightMeta(n, STATE.session.prePain, true);
+          tEl.className = 'p-3.5 rounded-2xl border mb-5 ' + tl.cls;
+          tEl.innerHTML = `<div class="flex items-center gap-2 text-xs font-extrabold mb-0.5"><span class="w-2.5 h-2.5 rounded-full ${tl.dot} shrink-0"></span><span>${esc(tl.title)}</span></div><p class="text-[11px] opacity-90 leading-relaxed">${esc(tl.text)}</p>`;
+        }
+        const wrap = document.getElementById('postPainPills');
+        if (wrap) wrap.outerHTML = renderPainPillsHtml('post', n).split('<div class="flex justify-between')[0];
+      }
+    }
+
+    function getExerciseThumbInfo(ex) {
+      const list = (ex.media && ex.media.length)
+        ? ex.media
+        : (ex.video_url ? [{ url: ex.video_url, type: ex.video_type }] : []);
+      if (!list.length) return null;
+      const firstImg = list.find(m => m && m.url && !isPendingVideo(m.url) && isImageType(m.type, m.url));
+      if (firstImg) return { kind: 'image', url: firstImg.url };
+      const first = list[0];
+      if (!first || !first.url) return null;
+      if (isPendingVideo(first.url)) return { kind: 'pending', url: first.url };
+      return { kind: 'video', url: first.url };
+    }
+
+    function buildThumbTileHtml(slotId, ex, indexNum, isAdmin, pendingThumbsArr) {
+      const info = getExerciseThumbInfo(ex);
+      if (info && info.kind === 'image') {
+        const cached = MEDIA_BLOB_CACHE[info.url];
+        if (cached && cached !== 'FALLBACK' && cached.blobUrl) {
+          return `<div id="${slotId}" data-thumb-url="${esc(info.url)}" class="w-12 h-12 rounded-2xl overflow-hidden bg-[#F2F2F7] border border-black/[0.06] shrink-0"><img src="${cached.blobUrl}" alt="" class="w-full h-full object-cover" /></div>`;
+        }
+        if (pendingThumbsArr) pendingThumbsArr.push({ id: slotId, url: info.url, isAdmin: Boolean(isAdmin) });
+        return `<div id="${slotId}" data-thumb-url="${esc(info.url)}" class="w-12 h-12 rounded-2xl overflow-hidden bg-sky-50 border border-sky-200/70 text-sky-600 flex items-center justify-center shrink-0">${ICONS.camera}</div>`;
+      }
+      if (info && info.kind === 'pending') {
+        return `<div class="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-700 flex flex-col items-center justify-center shrink-0"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse mb-0.5"></span><span class="text-[8px] font-extrabold">MAC</span></div>`;
+      }
+      if (info && info.kind === 'video') {
+        return `<div class="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-200/70 text-[#0D9488] flex items-center justify-center shrink-0">${ICONS.video}</div>`;
+      }
+      return `<span class="w-12 h-12 rounded-2xl bg-[#F2F2F7] text-[#8E8E93] flex items-center justify-center shrink-0 text-sm font-extrabold tabular-nums">${indexNum}</span>`;
+    }
+
+    function hydratePendingThumbSlots(list) {
+      if (!list || !list.length) return;
+      list.slice(0, 8).forEach(item => {
+        const url = item.url;
+        if (!url || !isDriveVideoUrl(url)) return;
+        const cached = MEDIA_BLOB_CACHE[url];
+        if (cached && cached !== 'FALLBACK') {
+          const el = document.getElementById(item.id);
+          if (el && el.dataset.thumbUrl === url) {
+            el.className = 'w-12 h-12 rounded-2xl overflow-hidden bg-[#F2F2F7] border border-black/[0.06] shrink-0';
+            el.innerHTML = `<img src="${cached.blobUrl}" alt="" class="w-full h-full object-cover" />`;
+          }
+          return;
+        }
+        if (cached === 'FALLBACK' || MEDIA_FETCH_INFLIGHT[url]) return;
+        MEDIA_FETCH_INFLIGHT[url] = true;
+        const onDone = (res) => {
+          delete MEDIA_FETCH_INFLIGHT[url];
+          if (res && res.ok && res.base64) {
+            const blobUrl = base64ToBlobUrl(res.base64, res.mimeType || 'image/jpeg');
+            MEDIA_BLOB_CACHE[url] = { blobUrl, mediaKind: res.mediaKind || 'image' };
+            document.querySelectorAll('[data-thumb-url]').forEach(node => {
+              if (node.dataset.thumbUrl === url) {
+                node.className = 'w-12 h-12 rounded-2xl overflow-hidden bg-[#F2F2F7] border border-black/[0.06] shrink-0';
+                node.innerHTML = `<img src="${blobUrl}" alt="" class="w-full h-full object-cover" />`;
+              }
+            });
+          } else {
+            MEDIA_BLOB_CACHE[url] = 'FALLBACK';
+          }
+        };
+        const onFail = () => { delete MEDIA_FETCH_INFLIGHT[url]; };
+        if (item.isAdmin || STATE.previewReturnToAdmin) {
+          gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataAdmin(STATE.adminPin, url);
+        } else {
+          gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, url);
+        }
+      });
+    }
 
     /* ===========================
        EDITOR FOTO ON-DEVICE (MEDIAPIPE FACE PIXELATION + SFOCA + FRECCIA)
@@ -2181,18 +2454,20 @@
     function renderAdminGate() {
       document.getElementById('app').innerHTML = `
         <div class="min-h-screen flex flex-col justify-center p-6 animate-fade">
-          <div class="card rounded-3xl p-7">
-            <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center font-extrabold text-lg shadow-md mb-4">LR</div>
-            <div class="text-[11px] font-bold uppercase tracking-widest text-teal-700 mb-1">Studio 5.2</div>
-            <h1 class="text-xl font-extrabold text-slate-900 mb-1">${esc(STATE.studioName)}</h1>
-            <p class="text-xs text-slate-500 mb-6">Pazienti, percorsi clinici, fasi progressive ed esercizi domiciliari.</p>
+          <div class="card rounded-[28px] p-7">
+            <div class="w-14 h-14 rounded-[18px] overflow-hidden shadow-md mb-5 border border-black/[0.06] bg-gradient-to-br from-[#0D9488] to-[#0F766E] text-white flex items-center justify-center font-extrabold text-lg">
+              <img src="./icons/icon-192.png" alt="LR" class="w-full h-full object-cover" onerror="this.style.display='none'" />
+            </div>
+            <div class="text-[11px] font-bold uppercase tracking-widest text-[#0D9488] mb-1">Studio 5.3</div>
+            <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1C1E] mb-1">${esc(STATE.studioName)}</h1>
+            <p class="text-xs text-[#8E8E93] mb-6 leading-relaxed">Pazienti, percorsi clinici, fasi progressive ed esercizi domiciliari.</p>
             <input id="adminPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="PIN studio"
-              class="w-full px-4 py-3.5 text-center text-xl tracking-[0.35em] font-mono bg-slate-50 border border-slate-200 rounded-2xl mb-3 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-500" />
-            <label class="flex items-center gap-2.5 text-xs font-medium text-slate-600 mb-5 px-1 cursor-pointer">
-              <input id="rememberAdmin" type="checkbox" checked class="w-4 h-4 rounded accent-teal-600" />
+              class="w-full px-4 py-3.5 text-center text-xl tracking-[0.35em] font-mono tabular-nums bg-[#F2F2F7] border border-transparent rounded-2xl mb-3.5 focus:bg-white focus:border-[#0D9488] focus:outline-none transition" />
+            <label class="flex items-center gap-2.5 text-xs font-medium text-[#3C3C43] mb-5 px-1 cursor-pointer">
+              <input id="rememberAdmin" type="checkbox" checked class="w-4 h-4 rounded accent-[#0D9488]" />
               <span>Resta connesso su questo dispositivo</span>
             </label>
-            <button onclick="doAdminLogin()" class="w-full py-3.5 rounded-2xl bg-slate-900 text-white font-bold text-sm shadow-md active:scale-[0.99] transition">Entra in studio</button>
+            <button onclick="doAdminLogin()" class="w-full py-3.5 rounded-2xl bg-[#0D9488] text-white font-bold text-[15px] shadow-sm active:scale-[0.98] transition">Entra in studio</button>
           </div>
         </div>`;
       const inp = document.getElementById('adminPinInput');
@@ -2413,40 +2688,47 @@
       }).length;
       const inStudioCount = STATE.patients.filter(p => p.stato === 'in_studio').length;
 
-      const bodyHtml = STATE.activeTab === 'studio'
+      window._pendingAdminThumbs = [];
+      const bodyMarkup = STATE.activeTab === 'studio'
         ? renderStudioTab()
         : (STATE.activeTab === 'triage' ? renderTriageTab() : renderPatientsTab());
 
       document.getElementById('app').innerHTML = `
-        <header class="sticky top-0 z-30 glass border-b border-slate-200/70 px-4 py-3 flex items-center justify-between">
+        <header class="sticky top-0 z-30 glass border-b border-black/[0.08] px-4 pt-safe pb-3 flex items-center justify-between">
           <div class="min-w-0">
-            <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-600">Studio 5.2</div>
-            <h1 class="text-sm font-extrabold text-slate-900 truncate">${esc(STATE.studioName)}</h1>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Studio 5.3 · ${esc(formatTodayHeaderDate())}</div>
+            <h1 class="text-[17px] font-extrabold tracking-tight text-[#1C1C1E] truncate">${esc(STATE.studioName)}</h1>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button onclick="refreshStudio(false)" class="p-2 rounded-xl bg-white border border-slate-200/80 text-slate-600 active:scale-95" title="Aggiorna">${ICONS.refresh}</button>
-            <button onclick="openSettingsModal()" class="p-2 rounded-xl bg-white border border-slate-200/80 text-slate-600 active:scale-95" title="Impostazioni">${ICONS.settings}</button>
-            <button onclick="openPatientModal(null)" class="flex items-center gap-1 px-3 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold shadow-sm active:scale-95">${ICONS.plus}<span>Paziente</span></button>
+            <button onclick="refreshStudio(false)" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95" title="Aggiorna">${ICONS.refresh}</button>
+            <button onclick="openSettingsModal()" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95" title="Impostazioni">${ICONS.settings}</button>
+            <button onclick="openPatientModal(null)" class="flex items-center gap-1 px-3.5 h-9 rounded-full bg-[#0D9488] text-white text-xs font-bold shadow-sm active:scale-95">${ICONS.plus}<span>Paziente</span></button>
           </div>
         </header>
 
-        <main class="p-4">${bodyHtml}</main>
+        <main class="p-4">${bodyMarkup}</main>
 
-        <nav class="fixed bottom-0 left-0 right-0 z-30 glass border-t border-slate-200/70">
-          <div class="max-w-lg mx-auto grid grid-cols-3 px-2 py-1.5">
-            <button onclick="switchTab('studio')" class="relative flex flex-col items-center py-1.5 rounded-2xl transition ${STATE.activeTab === 'studio' ? 'text-teal-700 bg-teal-50/90 font-bold' : 'text-slate-500 font-medium'}">
-              <div class="relative">${ICONS.room}${inStudioCount > 0 ? `<span class="absolute -top-1 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-teal-600 text-white text-[10px] font-bold flex items-center justify-center">${inStudioCount}</span>` : ''}</div>
-              <span class="text-[11px] mt-0.5">In studio</span>
+        <nav class="fixed bottom-0 left-0 right-0 z-30 glass border-t border-black/[0.09] pb-safe">
+          <div class="max-w-lg mx-auto grid grid-cols-3 px-3 pt-1.5 pb-1">
+            <button onclick="switchTab('studio')" class="relative flex flex-col items-center py-1 rounded-2xl transition active:scale-95 ${STATE.activeTab === 'studio' ? 'text-[#0D9488] font-bold' : 'text-[#8E8E93] font-medium'}">
+              <div class="relative">${ICONS.room}${inStudioCount > 0 ? `<span class="absolute -top-1 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#0D9488] text-white text-[10px] font-bold tabular-nums flex items-center justify-center shadow-sm">${inStudioCount}</span>` : ''}</div>
+              <span class="text-[10px] mt-0.5 tracking-tight">In studio</span>
             </button>
-            <button onclick="switchTab('triage')" class="relative flex flex-col items-center py-1.5 rounded-2xl transition ${STATE.activeTab === 'triage' ? 'text-teal-700 bg-teal-50/90 font-bold' : 'text-slate-500 font-medium'}">
-              <div class="relative">${ICONS.triage}${alertCount > 0 ? `<span class="absolute -top-1 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">${alertCount}</span>` : ''}</div>
-              <span class="text-[11px] mt-0.5">Triage</span>
+            <button onclick="switchTab('triage')" class="relative flex flex-col items-center py-1 rounded-2xl transition active:scale-95 ${STATE.activeTab === 'triage' ? 'text-[#0D9488] font-bold' : 'text-[#8E8E93] font-medium'}">
+              <div class="relative">${ICONS.triage}${alertCount > 0 ? `<span class="absolute -top-1 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FF3B30] text-white text-[10px] font-bold tabular-nums flex items-center justify-center shadow-sm">${alertCount}</span>` : ''}</div>
+              <span class="text-[10px] mt-0.5 tracking-tight">Triage</span>
             </button>
-            <button onclick="switchTab('patients')" class="flex flex-col items-center py-1.5 rounded-2xl transition ${STATE.activeTab === 'patients' ? 'text-teal-700 bg-teal-50/90 font-bold' : 'text-slate-500 font-medium'}">
-              ${ICONS.users}<span class="text-[11px] mt-0.5">Pazienti</span>
+            <button onclick="switchTab('patients')" class="flex flex-col items-center py-1 rounded-2xl transition active:scale-95 ${STATE.activeTab === 'patients' ? 'text-[#0D9488] font-bold' : 'text-[#8E8E93] font-medium'}">
+              ${ICONS.users}<span class="text-[10px] mt-0.5 tracking-tight">Pazienti</span>
             </button>
           </div>
         </nav>`;
+
+      if (window._pendingAdminThumbs && window._pendingAdminThumbs.length) {
+        const list = window._pendingAdminThumbs;
+        window._pendingAdminThumbs = [];
+        hydratePendingThumbSlots(list);
+      }
     }
 
     function switchTab(tab) { STATE.activeTab = tab; render(); }
@@ -2721,12 +3003,7 @@
               </div>` : `
               <div class="space-y-2.5 mb-5">
                 ${activeEx.map((ex, idx) => {
-                  let mediaTag = `<span class="w-10 h-10 rounded-xl bg-slate-100 text-slate-400 flex items-center justify-center shrink-0 text-xs font-extrabold">${idx + 1}</span>`;
-                  if (ex.video_url) {
-                    if (isPendingVideo(ex.video_url)) mediaTag = `<div class="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex flex-col items-center justify-center shrink-0"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse mb-0.5"></span><span class="text-[8px] font-extrabold">MAC</span></div>`;
-                    else if (isImageType(ex.video_type, ex.video_url)) mediaTag = `<div class="w-10 h-10 rounded-xl bg-sky-50 border border-sky-200 text-sky-600 flex items-center justify-center shrink-0">${ICONS.camera}</div>`;
-                    else mediaTag = `<div class="w-10 h-10 rounded-xl bg-teal-50 border border-teal-200 text-teal-700 flex items-center justify-center shrink-0">${ICONS.video}</div>`;
-                  }
+                  const mediaTag = buildThumbTileHtml('stuThumb_' + ex.id, ex, idx + 1, true, window._pendingAdminThumbs);
                   return `
                   <div class="card rounded-2xl p-3.5">
                     <div class="flex items-start gap-3">
@@ -3010,11 +3287,11 @@
         : (STATE.triageFilter === 'ok' ? okList : all));
 
       return `
-        <div class="flex items-center gap-1.5 mb-4 overflow-x-auto no-scrollbar">
-          <button onclick="STATE.triageFilter='all'; render();" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold ${STATE.triageFilter === 'all' ? 'bg-slate-900 text-white' : 'bg-white text-slate-600 border border-slate-200'}">Tutti (${all.length})</button>
-          <button onclick="STATE.triageFilter='alert'; render();" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold ${STATE.triageFilter === 'alert' ? 'bg-red-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">Attenzione (${alerts.length})</button>
-          <button onclick="STATE.triageFilter='ready'; render();" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold ${STATE.triageFilter === 'ready' ? 'bg-cyan-600 text-white' : 'bg-white text-cyan-800 border border-cyan-200'}">Pronti ↑ (${readyList.length})</button>
-          <button onclick="STATE.triageFilter='ok'; render();" class="shrink-0 px-3.5 py-2 rounded-xl text-xs font-bold ${STATE.triageFilter === 'ok' ? 'bg-emerald-600 text-white' : 'bg-white text-slate-600 border border-slate-200'}">In linea (${okList.length})</button>
+        <div class="ios-seg-track grid grid-cols-4 gap-1 mb-4">
+          <button onclick="STATE.triageFilter='all'; render();" class="py-2 px-1 rounded-[10px] text-[11px] font-bold tabular-nums transition truncate ${STATE.triageFilter === 'all' ? 'ios-seg-active' : 'text-[#636366]'}">Tutti (${all.length})</button>
+          <button onclick="STATE.triageFilter='alert'; render();" class="py-2 px-1 rounded-[10px] text-[11px] font-bold tabular-nums transition truncate ${STATE.triageFilter === 'alert' ? 'ios-seg-active text-[#FF3B30]' : 'text-[#636366]'}">Alert (${alerts.length})</button>
+          <button onclick="STATE.triageFilter='ready'; render();" class="py-2 px-1 rounded-[10px] text-[11px] font-bold tabular-nums transition truncate ${STATE.triageFilter === 'ready' ? 'ios-seg-active text-[#007AFF]' : 'text-[#636366]'}">Pronti (${readyList.length})</button>
+          <button onclick="STATE.triageFilter='ok'; render();" class="py-2 px-1 rounded-[10px] text-[11px] font-bold tabular-nums transition truncate ${STATE.triageFilter === 'ok' ? 'ios-seg-active text-[#248A3D]' : 'text-[#636366]'}">OK (${okList.length})</button>
         </div>
 
         ${items.length === 0 ? `<div class="card rounded-3xl p-8 text-center text-xs text-slate-500">Nessun paziente in questa vista.</div>` : `
@@ -3080,14 +3357,14 @@
 
       return `
         <div class="relative mb-3">
-          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">${ICONS.search}</span>
-          <input value="${esc(STATE.directorySearch)}" oninput="STATE.directorySearch=this.value; render();" placeholder="Cerca per nome o percorso (es. LCA, lombalgia)..."
-            class="w-full pl-10 pr-3 py-2.5 rounded-2xl bg-white border border-slate-200 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-teal-500" />
+          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#8E8E93]">${ICONS.search}</span>
+          <input value="${esc(STATE.directorySearch)}" oninput="STATE.directorySearch=this.value; render();" placeholder="Cerca paziente o percorso (es. LCA, lombalgia)..."
+            class="w-full pl-10 pr-3 py-2.5 rounded-xl bg-black/[0.06] text-xs font-medium text-[#1C1C1E] placeholder-[#8E8E93] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0D9488] transition" />
         </div>
 
-        <div class="grid grid-cols-2 gap-1.5 p-1 bg-slate-200/70 rounded-2xl mb-4">
-          <button onclick="STATE.directoryFilter='attivi'; render();" class="py-2 rounded-xl text-xs font-bold transition ${STATE.directoryFilter === 'attivi' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">Attivi (${attiviCount})</button>
-          <button onclick="STATE.directoryFilter='non_attivo'; render();" class="py-2 rounded-xl text-xs font-bold transition ${STATE.directoryFilter === 'non_attivo' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}">Archiviati (${nonAttiviCount})</button>
+        <div class="ios-seg-track grid grid-cols-2 gap-1 mb-4">
+          <button onclick="STATE.directoryFilter='attivi'; render();" class="py-2 rounded-[10px] text-xs font-bold tabular-nums transition ${STATE.directoryFilter === 'attivi' ? 'ios-seg-active' : 'text-[#636366]'}">Attivi (${attiviCount})</button>
+          <button onclick="STATE.directoryFilter='non_attivo'; render();" class="py-2 rounded-[10px] text-xs font-bold tabular-nums transition ${STATE.directoryFilter === 'non_attivo' ? 'ios-seg-active' : 'text-[#636366]'}">Archiviati (${nonAttiviCount})</button>
         </div>
 
         ${list.length === 0 ? `<div class="card rounded-3xl p-8 text-center text-xs text-slate-500">Nessun paziente in questo elenco.</div>` : `
@@ -3659,14 +3936,15 @@
 
     function openSheet(title, innerHtml, footerHtml) {
       document.getElementById('modal-root').innerHTML = `
-        <div class="fixed inset-0 z-40 bg-slate-900/50 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4 animate-fade" onclick="if(event.target===this && !STATE.isUploadingMedia) closeModal()">
-          <div class="bg-white rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl animate-sheet">
-            <div class="flex items-center justify-between px-5 pt-4 pb-3 border-b border-slate-100 shrink-0">
-              <h3 class="text-base font-extrabold text-slate-900">${esc(title)}</h3>
-              <button onclick="closeModal()" class="p-1.5 rounded-xl bg-slate-100 text-slate-500">${ICONS.x}</button>
+        <div class="fixed inset-0 z-40 bg-black/40 backdrop-blur-[3px] flex items-end sm:items-center justify-center sm:p-4 animate-fade" onclick="if(event.target===this && !STATE.isUploadingMedia) closeModal()">
+          <div class="bg-white rounded-t-[28px] sm:rounded-[28px] w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl animate-sheet overflow-hidden">
+            <div class="w-9 h-1 rounded-full bg-[#D1D1D6] mx-auto mt-2.5 shrink-0 sm:hidden"></div>
+            <div class="flex items-center justify-between px-5 pt-3.5 pb-3 border-b border-black/[0.06] shrink-0">
+              <h3 class="text-[17px] font-bold tracking-tight text-[#1C1C1E] truncate pr-2">${esc(title)}</h3>
+              <button onclick="closeModal()" class="w-8 h-8 rounded-full bg-[#E5E5EA]/80 text-[#3C3C43] flex items-center justify-center active:scale-95 shrink-0">${ICONS.x}</button>
             </div>
             <div class="p-5 overflow-y-auto flex-1">${innerHtml}</div>
-            ${footerHtml ? `<div class="px-5 py-3.5 border-t border-slate-100 bg-slate-50/70 rounded-b-3xl shrink-0">${footerHtml}</div>` : ''}
+            ${footerHtml ? `<div class="px-5 pt-3.5 pb-safe border-t border-black/[0.06] bg-[#F9F9FB] shrink-0">${footerHtml}</div>` : '<div class="pb-safe shrink-0"></div>'}
           </div>
         </div>`;
     }
@@ -3754,9 +4032,12 @@
               </div>`}
           </div>
           <div>
-            <label class="block text-xs font-extrabold text-slate-700 mb-2">Con quanti sintomi? (0–10)</label>
-            <div class="text-center mb-2"><span class="text-4xl font-extrabold text-amber-600" id="bmSymShow">2</span><span class="text-sm font-bold text-slate-400"> / 10</span></div>
-            <input id="bmSymInp" type="range" min="0" max="10" value="2" style="color:#d97706" oninput="document.getElementById('bmSymShow').textContent=this.value;" class="w-full" />
+            <div class="flex items-baseline justify-between mb-2">
+              <label class="text-xs font-bold text-[#1C1C1E]">Con quanti sintomi? (0–10)</label>
+              <div><span class="text-2xl font-extrabold text-[#FF9500] tabular-nums" id="bmSymShow">2</span><span class="text-xs font-bold text-[#8E8E93]"> / 10</span></div>
+            </div>
+            <input id="bmSymInp" type="hidden" value="2" />
+            ${renderPainPillsHtml('bm', 2)}
           </div>
         </div>`,
         `<div class="flex gap-2">
@@ -4820,19 +5101,19 @@
         : 'Digita la tua data di nascita (<strong>ggmmaa</strong>)';
 
       document.getElementById('app').innerHTML = `
-        <div class="min-h-screen flex flex-col justify-between p-6 max-w-sm mx-auto animate-fade">
-          <div class="text-center pt-8">
-            <div class="inline-block px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-[11px] font-bold mb-3">${esc(STATE.studioName)}</div>
-            <h1 class="text-2xl font-extrabold text-slate-900">Ciao${meta && meta.firstName ? ' ' + esc(meta.firstName) : ''}</h1>
-            <p class="text-xs text-slate-500 mt-1">${pinPrompt}</p>
-            <div class="flex justify-center gap-3 my-8">${[0,1,2,3,4,5].map(i => `<div class="w-4 h-4 rounded-full transition-all ${i < len ? 'bg-teal-600 scale-110' : 'bg-slate-200'}"></div>`).join('')}</div>
-            <p class="text-[11px] text-slate-400">Dopo il primo accesso resterai connesso su questo telefono.</p>
+        <div class="min-h-screen flex flex-col justify-between px-6 pt-safe pb-safe max-w-sm mx-auto animate-fade">
+          <div class="text-center pt-10">
+            <div class="inline-block px-3 py-1 rounded-full bg-[#0D9488]/10 text-[#0D9488] text-[11px] font-bold mb-3">${esc(STATE.studioName)}</div>
+            <h1 class="text-[28px] font-extrabold tracking-tight text-[#1C1C1E]">Ciao${meta && meta.firstName ? ' ' + esc(meta.firstName) : ''}</h1>
+            <p class="text-xs text-[#8E8E93] mt-1">${pinPrompt}</p>
+            <div class="flex justify-center gap-3.5 my-8">${[0,1,2,3,4,5].map(i => `<div class="w-3.5 h-3.5 rounded-full transition-all duration-150 ${i < len ? 'bg-[#0D9488] scale-110' : 'border-2 border-[#C7C7CC] bg-transparent'}"></div>`).join('')}</div>
+            <p class="text-[11px] text-[#8E8E93]">Dopo il primo accesso resterai connesso su questo telefono.</p>
           </div>
-          <div class="grid grid-cols-3 gap-3 pb-6">
-            ${[1,2,3,4,5,6,7,8,9].map(n => `<button onclick="tapPinDigit('${n}')" class="h-16 rounded-2xl bg-white border border-slate-200/80 shadow-sm text-2xl font-bold text-slate-800 active:bg-teal-50 active:scale-95 transition">${n}</button>`).join('')}
-            <button onclick="STATE.pinEntry=''; renderPatientGate();" class="h-16 rounded-2xl text-xs font-bold text-slate-400 active:bg-slate-200">Canc.</button>
-            <button onclick="tapPinDigit('0')" class="h-16 rounded-2xl bg-white border border-slate-200/80 shadow-sm text-2xl font-bold text-slate-800 active:bg-teal-50 active:scale-95 transition">0</button>
-            <button onclick="STATE.pinEntry=STATE.pinEntry.slice(0,-1); renderPatientGate();" class="h-16 rounded-2xl text-lg font-bold text-slate-500 active:bg-slate-200">⌫</button>
+          <div class="grid grid-cols-3 gap-4 justify-items-center pb-8 pt-2">
+            ${[1,2,3,4,5,6,7,8,9].map(n => `<button onclick="tapPinDigit('${n}')" class="w-[74px] h-[74px] rounded-full bg-white shadow-sm border border-black/[0.06] text-[28px] font-medium tabular-nums text-[#1C1C1E] active:bg-[#E5E5EA] active:scale-95 transition">${n}</button>`).join('')}
+            <button onclick="STATE.pinEntry=''; renderPatientGate();" class="w-[74px] h-[74px] rounded-full text-xs font-semibold text-[#8E8E93] active:bg-black/5">Canc.</button>
+            <button onclick="tapPinDigit('0')" class="w-[74px] h-[74px] rounded-full bg-white shadow-sm border border-black/[0.06] text-[28px] font-medium tabular-nums text-[#1C1C1E] active:bg-[#E5E5EA] active:scale-95 transition">0</button>
+            <button onclick="STATE.pinEntry=STATE.pinEntry.slice(0,-1); renderPatientGate();" class="w-[74px] h-[74px] rounded-full text-xl font-medium text-[#3C3C43] active:bg-black/5">⌫</button>
           </div>
         </div>`;
     }
@@ -5070,116 +5351,147 @@
               </div>
             </div>` : '';
 
+          const goalSess = Math.max(1, Number(fase.obiettivo_settimanale) || (fase.frequenza === 'tutti_i_giorni' ? 7 : (fase.frequenza === '2x_settimana' ? 2 : 4)));
+          const weekPct = Math.min(100, Math.round((prc.weeklyCount / goalSess) * 100));
+          const todayRingPct = dayState.kind === 'done_today' ? 100 : (dayState.kind === 'rest_day' ? 100 : 25);
+          const todayRingColor = dayState.kind === 'done_today' ? '#34C759' : (dayState.kind === 'rest_day' ? '#5856D6' : '#0D9488');
+          const todayRingVal = dayState.kind === 'done_today' ? 'Fatto' : (dayState.kind === 'rest_day' ? 'Riposo' : `~${estMin}m`);
+          const todayRingSub = dayState.kind === 'done_today' ? 'oggi ✓' : (dayState.kind === 'rest_day' ? 'recupero' : `${prc.exercises.length} es.`);
+
+          const ringsCard = prc.exercises.length > 0 ? `
+            <div class="card rounded-[22px] p-4 mb-3.5">
+              <div class="flex items-center justify-between mb-3">
+                <div>
+                  <div class="text-[11px] font-bold uppercase tracking-wider text-[#0D9488]">Fase ${fase.numero} · ${esc(freqMeta.short)}</div>
+                  <div class="text-[15px] font-extrabold text-[#1C1C1E] tracking-tight leading-snug">${showPrcTitle ? esc(prc.titolo) : esc(fase.titolo)}</div>
+                </div>
+                <button onclick="openReminderModal()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold active:scale-95">
+                  ${ICONS.bell}<span>Avvisi</span>
+                </button>
+              </div>
+              <div class="grid grid-cols-2 gap-3 py-1">
+                <div class="flex flex-col items-center bg-[#F9F9FB] rounded-2xl py-3 px-2 border border-black/[0.04]">
+                  ${renderActivityRingSvg(weekPct, '#007AFF', `${weekPct}%`, `${prc.weeklyCount} di ${goalSess}`, 96)}
+                  <span class="text-[11px] font-bold text-[#1C1C1E] mt-2">Settimana</span>
+                </div>
+                <div class="flex flex-col items-center bg-[#F9F9FB] rounded-2xl py-3 px-2 border border-black/[0.04]">
+                  ${renderActivityRingSvg(todayRingPct, todayRingColor, todayRingVal, todayRingSub, 96)}
+                  <span class="text-[11px] font-bold text-[#1C1C1E] mt-2">Sessione oggi</span>
+                </div>
+              </div>
+              ${prc.obiettivo_clinico ? `<div class="mt-3 pt-2.5 border-t border-black/[0.06] text-[11px] text-[#636366]"><strong class="text-[#1C1C1E]">Obiettivo:</strong> ${esc(prc.obiettivo_clinico)}</div>` : ''}
+            </div>` : '';
+
           let heroCard = '';
           if (prc.exercises.length === 0) {
             heroCard = `
-              <div class="card rounded-3xl p-6 text-center mb-4">
-                <h2 class="text-base font-extrabold text-slate-900 mb-1">${showPrcTitle ? esc(prc.titolo) : 'Percorso in preparazione'}</h2>
-                <p class="text-xs text-slate-500">Il Dott. Rossetti sta preparando gli esercizi della Fase ${fase.numero}.</p>
+              <div class="card rounded-[22px] p-6 text-center mb-3.5">
+                <h2 class="text-base font-extrabold text-[#1C1C1E] mb-1">${showPrcTitle ? esc(prc.titolo) : 'Percorso in preparazione'}</h2>
+                <p class="text-xs text-[#8E8E93]">Il Dott. Rossetti sta preparando gli esercizi della Fase ${fase.numero}.</p>
               </div>`;
           } else if (dayState.kind === 'done_today') {
             heroCard = `
-              <div class="rounded-3xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 mb-4 shadow-lg shadow-emerald-600/15">
-                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-[11px] font-bold mb-3">${ICONS.check}<span>Completato oggi${showPrcTitle ? ' · ' + esc(prc.titolo) : ''}</span></div>
-                <h2 class="text-xl font-extrabold leading-snug mb-1">Fatto per oggi, ${esc(firstName)}!</h2>
-                <p class="text-xs text-emerald-100 leading-relaxed mb-4">Il tuo lavoro di oggi è registrato. Prossima sessione consigliata: <strong class="text-white">${esc(dayState.nextText)}</strong>.</p>
-                <button onclick="startPatientSession(false)" class="text-xs font-bold text-white/85 underline underline-offset-4 active:opacity-70">Vuoi fare una sessione extra?</button>
+              <div class="card rounded-[22px] p-5 mb-3.5 border-[#34C759]/30 bg-gradient-to-br from-[#34C759]/[0.08] to-white">
+                <div class="flex items-center gap-2 text-[#248A3D] text-xs font-extrabold mb-1">${ICONS.check}<span>Completato oggi</span></div>
+                <h2 class="text-lg font-extrabold text-[#1C1C1E] tracking-tight mb-1">Ottimo lavoro, ${esc(firstName)}!</h2>
+                <p class="text-xs text-[#636366] leading-relaxed mb-3.5">Sessione registrata. Prossima consigliata: <strong class="text-[#1C1C1E]">${esc(dayState.nextText)}</strong>.</p>
+                <button onclick="startPatientSession(false)" class="text-xs font-bold text-[#007AFF] active:opacity-70">Fai una sessione extra ›</button>
               </div>`;
           } else if (dayState.kind === 'rest_day') {
             heroCard = `
-              <div class="rounded-3xl bg-gradient-to-br from-slate-800 to-slate-900 text-white p-6 mb-4 shadow-lg">
-                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sky-400/20 text-sky-200 text-[11px] font-bold mb-3">${ICONS.moon}<span>Giorno di recupero${showPrcTitle ? ' · ' + esc(prc.titolo) : ''}</span></div>
-                <h2 class="text-xl font-extrabold leading-snug mb-1">Oggi lasciamo recuperare i tessuti</h2>
-                <p class="text-xs text-slate-300 leading-relaxed mb-4">Con la cadenza <strong>${esc(freqMeta.label.toLowerCase())}</strong>, il riposo fa parte del miglioramento. Prossima sessione: <strong class="text-white">${esc(dayState.nextText)}</strong>.</p>
-                <button onclick="startPatientSession(true)" class="text-xs font-bold text-teal-300 underline underline-offset-4 active:opacity-70">Vuoi fare comunque una mini-sessione leggera?</button>
+              <div class="card rounded-[22px] p-5 mb-3.5 bg-gradient-to-br from-[#5856D6]/[0.07] to-white">
+                <div class="inline-flex items-center gap-1.5 text-[#5856D6] text-xs font-extrabold mb-1">${ICONS.moon}<span>Giorno di recupero</span></div>
+                <h2 class="text-lg font-extrabold text-[#1C1C1E] tracking-tight mb-1">Oggi lasciamo recuperare i tessuti</h2>
+                <p class="text-xs text-[#636366] leading-relaxed mb-3.5">Con la cadenza <strong>${esc(freqMeta.label.toLowerCase())}</strong>, il riposo fa parte del miglioramento. Prossima sessione: <strong class="text-[#1C1C1E]">${esc(dayState.nextText)}</strong>.</p>
+                <button onclick="startPatientSession(true)" class="text-xs font-bold text-[#007AFF] active:opacity-70">Vuoi fare comunque una mini-sessione leggera? ›</button>
               </div>`;
           } else {
             heroCard = `
-              <div class="rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-teal-950 text-white p-5 mb-4 shadow-lg">
-                <div class="flex items-center justify-between gap-2 mb-2.5">
-                  <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-teal-500/20 text-teal-300 text-[10px] font-extrabold uppercase tracking-wider">${ICONS.flag}<span>Fase ${fase.numero}</span></span>
-                  <span class="text-[11px] font-bold text-slate-300">~${estMin} min · ${prc.exercises.length} es.</span>
-                </div>
-                <h2 class="text-lg font-extrabold leading-snug mb-1">${showPrcTitle ? esc(prc.titolo) : (fase.frequenza === 'al_bisogno' ? 'Routine disponibile al bisogno' : 'La tua sessione di oggi')}</h2>
-                <p class="text-xs text-slate-300 mb-5">${esc(fase.titolo)}${prc.obiettivo_clinico ? ' · ' + esc(prc.obiettivo_clinico) : ''}</p>
-                <button onclick="startPatientSession(false)" class="w-full flex items-center justify-center gap-2 py-4 rounded-2xl bg-gradient-to-r from-teal-400 to-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg active:scale-[0.98] transition">
-                  ${ICONS.play}<span>Inizia la sessione</span>
+              <div class="card rounded-[22px] p-4 mb-3.5 space-y-2.5">
+                <button onclick="startPatientSession(false)" class="w-full flex items-center justify-center gap-2 py-3.5 rounded-2xl bg-[#0D9488] text-white font-bold text-[15px] shadow-sm active:scale-[0.98] transition">
+                  ${ICONS.play}<span>Inizia la sessione (~${estMin} min)</span>
                 </button>
                 ${prc.exercises.length > 1 ? `
-                  <button onclick="startPatientSession(true)" class="w-full mt-2.5 py-2.5 rounded-xl bg-white/10 text-slate-200 text-xs font-bold active:bg-white/15 flex items-center justify-center gap-1.5">
+                  <button onclick="startPatientSession(true)" class="w-full py-2.5 rounded-xl bg-[#F2F2F7] text-[#3C3C43] text-xs font-bold active:bg-[#E5E5EA] flex items-center justify-center gap-1.5 transition">
                     ${ICONS.spark}<span>Poco tempo o giornata no? Mini-sessione (~2 min)</span>
                   </button>` : ''}
               </div>`;
           }
 
           const a2hsCard = (!STATE.a2hsDismissed && !STATE.previewReturnToAdmin && !isStandaloneApp()) ? `
-            <div class="card rounded-2xl p-3.5 mb-4 flex items-start justify-between gap-3 bg-sky-50/60 border-sky-200/70">
-              <div class="text-[11px] text-sky-950 leading-relaxed">
-                <strong class="block font-extrabold mb-0.5">Salvala come un'app sul telefono</strong>
+            <div class="card rounded-[20px] p-3.5 mb-3.5 flex items-start justify-between gap-3 bg-[#007AFF]/[0.06] border-[#007AFF]/20">
+              <div class="text-[11px] text-[#1C1C1E] leading-relaxed">
+                <strong class="block font-bold text-[#007AFF] mb-0.5">Salvala come un'app sul telefono</strong>
                 ${isIOSDevice() ? 'Tocca Condividi in basso e poi <strong>Aggiungi alla schermata Home</strong>.' : 'Apri il menu del browser (⋮) e tocca <strong>Aggiungi a schermata Home</strong>.'}
               </div>
-              <button onclick="dismissA2hsBanner()" class="p-1 text-sky-600 shrink-0">${ICONS.x}</button>
+              <button onclick="dismissA2hsBanner()" class="p-1 text-[#007AFF] shrink-0">${ICONS.x}</button>
             </div>` : '';
+
+          window._pendingPatientThumbs = [];
 
           content = `
             ${multiPrcTabs}
             ${checkinCard}
+            ${ringsCard}
             ${heroCard}
             ${a2hsCard}
 
-            <div class="card rounded-3xl p-4 mb-4">
+            <div class="card rounded-[22px] p-4 mb-3.5">
               <div class="flex items-center justify-between mb-3">
-                <div>
-                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Questa settimana</div>
-                  <div class="text-xs font-extrabold text-slate-800">${prc.weeklyCount} session${prc.weeklyCount === 1 ? 'e' : 'i'} · ${esc(freqMeta.short)}</div>
-                </div>
-                <button onclick="openReminderModal()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 text-teal-800 text-xs font-bold active:scale-95">
-                  ${ICONS.bell}<span>Ricordamelo</span>
-                </button>
+                <div class="text-xs font-bold text-[#1C1C1E]">Calendario settimanale</div>
+                <span class="text-[11px] font-semibold text-[#8E8E93] tabular-nums">${prc.weeklyCount} session${prc.weeklyCount === 1 ? 'e' : 'i'}</span>
               </div>
               ${renderWeeklyStrip(prc.recentLogs || [], fase.frequenza)}
             </div>
 
-            <div class="card rounded-3xl p-4 mb-4">
-              <div class="flex items-start justify-between gap-2 mb-1.5">
+            <div class="card rounded-[22px] p-4 mb-3.5">
+              <div class="flex items-start justify-between gap-2 mb-1">
                 <div>
-                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-teal-700">I tuoi progressi</div>
-                  <div class="text-sm font-extrabold text-slate-900">${esc(trend.title)}</div>
+                  <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Andamento</div>
+                  <div class="text-[15px] font-extrabold text-[#1C1C1E] tracking-tight">${esc(trend.title)}</div>
                 </div>
-                <button onclick="openPatientProgressModal('${esc(prc.id)}')" class="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">${ICONS.chart}<span>Grafico</span></button>
+                <button onclick="openPatientProgressModal('${esc(prc.id)}')" class="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F2F2F7] text-[#007AFF] text-xs font-bold active:scale-95">${ICONS.chart}<span>Grafico</span></button>
               </div>
-              <p class="text-xs text-slate-500 ${bms.length > 0 ? 'mb-3' : ''}">${esc(trend.subtitle)}</p>
+              <p class="text-xs text-[#636366] ${bms.length > 0 ? 'mb-3' : ''}">${esc(trend.subtitle)}</p>
 
               ${bms.length > 0 ? `
-                <div class="pt-3 border-t border-slate-100 space-y-2">
+                <div class="pt-3 border-t border-black/[0.06] space-y-2">
                   ${bms.map(bm => {
                     const lastBm = (prc.benchmarkLogs || []).find(x => x.benchmark_id === bm.id);
                     return `
-                      <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-slate-50">
+                      <div class="flex items-center justify-between gap-2 p-2.5 rounded-2xl bg-[#F9F9FB] border border-black/[0.04]">
                         <div class="min-w-0">
-                          <div class="text-xs font-bold text-slate-900 truncate">${esc(bm.nome)}</div>
-                          <div class="text-[11px] text-slate-500">${lastBm ? `${esc(formatBmVal(lastBm.valore, bm.unita))} · Sintomi ${lastBm.sintomi}/10` : 'Registra il punto di partenza'}</div>
+                          <div class="text-xs font-bold text-[#1C1C1E] truncate">${esc(bm.nome)}</div>
+                          <div class="text-[11px] text-[#8E8E93] tabular-nums">${lastBm ? `${esc(formatBmVal(lastBm.valore, bm.unita))} · Sintomi ${lastBm.sintomi}/10` : 'Registra il punto di partenza'}</div>
                         </div>
-                        <button onclick="openLogBenchmarkModal('', '${esc(prc.id)}', '${esc(bm.id)}', false)" class="shrink-0 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-bold">Aggiorna</button>
+                        <button onclick="openLogBenchmarkModal('', '${esc(prc.id)}', '${esc(bm.id)}', false)" class="shrink-0 px-3 py-1.5 rounded-full bg-[#34C759] text-white text-[11px] font-bold active:scale-95">Aggiorna</button>
                       </div>`;
                   }).join('')}
                 </div>` : ''}
             </div>
 
             ${prc.exercises.length > 0 ? `
-              <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-2 px-1">Esercizi Fase ${fase.numero} (${prc.exercises.length})</div>
-              <div class="space-y-2 mb-5">
+              <div class="flex items-center justify-between px-1 mb-2">
+                <div class="text-[11px] font-bold uppercase tracking-wider text-[#8E8E93]">Esercizi di oggi (${prc.exercises.length})</div>
+                <span class="text-[11px] font-semibold text-[#8E8E93]">Fase ${fase.numero}</span>
+              </div>
+              <div class="card rounded-[22px] divide-y divide-black/[0.06] mb-5 overflow-hidden">
                 ${prc.exercises.map((ex, i) => `
-                  <div class="card rounded-2xl p-3.5">
+                  <div class="p-3.5">
                     <div class="flex items-center gap-3">
-                      <span class="w-7 h-7 rounded-xl bg-teal-50 text-teal-700 text-xs font-extrabold flex items-center justify-center shrink-0">${i + 1}</span>
+                      ${buildThumbTileHtml('patThumb_' + ex.id, ex, i + 1, false, window._pendingPatientThumbs)}
                       <div class="min-w-0 flex-1">
-                        <div class="font-bold text-sm text-slate-900 truncate">${esc(ex.titolo)}</div>
-                        <div class="text-xs text-slate-500 truncate">${esc(ex.criterio_stop || modeLabel(ex.modalita))}</div>
+                        <div class="font-bold text-[15px] text-[#1C1C1E] leading-snug truncate">${esc(ex.titolo)}</div>
+                        <div class="text-xs text-[#8E8E93] truncate mt-0.5">${esc(ex.criterio_stop || (ex.modalita === 'tempo' ? `${ex.serie} serie × ${ex.durata_sec}s` : modeLabel(ex.modalita)))}</div>
+                        <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                          <span class="px-2 py-0.5 rounded-full bg-[#0D9488]/10 text-[#0D9488] text-[10px] font-bold">${modeLabel(ex.modalita)}</span>
+                          ${ex.bilaterale ? `<span class="px-2 py-0.5 rounded-full bg-[#007AFF]/10 text-[#007AFF] text-[10px] font-bold">Dx / Sx</span>` : ''}
+                          ${ex.richiedi_videocheck ? `<span class="px-2 py-0.5 rounded-full bg-violet-100 text-violet-700 text-[10px] font-bold">Video-check</span>` : ''}
+                        </div>
                       </div>
-                      ${ex.richiedi_videocheck ? `<span class="shrink-0 px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 text-[10px] font-bold">Video-check</span>` : ''}
+                      <span class="text-[#C7C7CC] shrink-0">${ICONS.chevR}</span>
                     </div>
-                    ${ex.videocheck_feedback ? `<div class="mt-2.5 p-2.5 rounded-xl bg-teal-50 border border-teal-100 text-xs text-teal-900"><strong>Feedback:</strong> ${esc(ex.videocheck_feedback)}</div>` : ''}
+                    ${ex.videocheck_feedback ? `<div class="mt-2.5 p-2.5 rounded-xl bg-teal-50/90 border border-teal-200/60 text-xs text-teal-950"><strong>Feedback:</strong> ${esc(ex.videocheck_feedback)}</div>` : ''}
                     ${ex.videocheck_audio_url ? buildAudioPlayerSlotHtml('patHomeAud_' + ex.id, ex.videocheck_audio_url, false) : ''}
                   </div>`).join('')}
               </div>` : ''}
@@ -5225,20 +5537,20 @@
         const pm = painMeta(STATE.session.prePain);
         const tl = trafficLightMeta(STATE.session.prePain, STATE.session.prePain, false);
         content = `
-          <div class="card rounded-3xl p-6 mt-2 animate-sheet">
-            <div class="text-[11px] font-bold uppercase tracking-wider text-teal-700 mb-1">${STATE.session.isMini ? 'Mini-sessione (~2 min)' : 'Prima di iniziare'}</div>
-            <h2 class="text-xl font-extrabold text-slate-900 mb-1">Come stai oggi?</h2>
-            <p class="text-xs text-slate-500 mb-5">Segna i sintomi adesso per confrontarli alla fine.</p>
+          <div class="card rounded-[26px] p-6 mt-2 animate-sheet">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-[#0D9488] mb-1">${STATE.session.isMini ? 'Mini-sessione (~2 min)' : 'Prima di iniziare'}</div>
+            <h2 class="text-[22px] font-extrabold tracking-tight text-[#1C1C1E] mb-1">Come stai oggi?</h2>
+            <p class="text-xs text-[#8E8E93] mb-5">Tocca il livello dei sintomi adesso per confrontarlo alla fine.</p>
             <div class="text-center mb-4">
-              <div class="text-5xl font-extrabold mb-2" style="color:${pm.color}" id="prePainVal">${STATE.session.prePain}</div>
+              <div class="text-5xl font-extrabold tabular-nums mb-2" style="color:${pm.color}" id="prePainVal">${STATE.session.prePain}</div>
               <span class="px-3 py-1 rounded-full text-xs font-bold ${pm.bg}" id="prePainLbl">${pm.label}</span>
             </div>
-            <input type="range" min="0" max="10" value="${STATE.session.prePain}" style="color:${pm.color}" oninput="updatePainSlider('pre', this)" class="w-full mb-4" />
+            <div class="mb-5">${renderPainPillsHtml('pre', STATE.session.prePain)}</div>
             <div id="preTrafficBox" class="p-3.5 rounded-2xl border mb-6 ${tl.cls}">
               <div class="flex items-center gap-2 text-xs font-extrabold mb-0.5"><span class="w-2.5 h-2.5 rounded-full ${tl.dot} shrink-0"></span><span>${esc(tl.title)}</span></div>
               <p class="text-[11px] opacity-90 leading-relaxed">${esc(tl.text)}</p>
             </div>
-            <button onclick="unlockSpeechSynthesis(); enterExerciseStep(0);" class="w-full py-4 rounded-2xl bg-slate-900 text-white font-extrabold text-sm shadow-md active:scale-[0.99]">Inizia</button>
+            <button onclick="unlockSpeechSynthesis(); enterExerciseStep(0);" class="w-full py-4 rounded-2xl bg-[#0D9488] text-white font-bold text-[15px] shadow-sm active:scale-[0.98] transition">Inizia la sessione</button>
           </div>`;
       } else if (STATE.session.step === 'play') {
         const s = STATE.session;
@@ -5354,17 +5666,37 @@
                 <div id="vcUploadStatus" class="text-[11px] font-bold text-violet-300 mt-1.5 text-center"></div>
               </div>` : ''}
 
-            ${ex.modalita === 'tempo' ? `
-              <div class="p-4 rounded-3xl bg-white/5 border border-white/10 text-center">
-                <div class="text-[11px] font-bold uppercase tracking-wider text-teal-300" id="timerPhaseLabel">
-                  ${s.running ? (s.phase === 'rest' ? 'Recupero' : (s.phase === 'switch' ? 'Cambia lato' : `Serie ${s.serieCurr}/${ex.serie}${ex.bilaterale ? ' · Lato ' + s.side : ''}`)) : `Timer guidato · ${ex.serie} serie x ${ex.durata_sec}s`}
-                </div>
-                <div class="text-5xl font-mono font-extrabold text-white my-2 tracking-tight" id="timerDisplay">${formatDuration(s.timeLeft)}</div>
-                <button onclick="toggleGuidedTimer()" class="mt-1 px-7 py-3 rounded-2xl bg-gradient-to-r from-teal-400 to-emerald-400 text-slate-950 text-xs font-extrabold shadow-lg active:scale-95">${s.running ? 'Pausa' : 'Avvia timer'}</button>
-              </div>` : `
-              <div class="px-4 py-2.5 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
+            ${ex.modalita === 'tempo' ? (() => {
+              const phaseTotal = s.phase === 'rest' ? (ex.recupero_sec || 30) : (s.phase === 'switch' ? 5 : (ex.durata_sec || 30));
+              const circ = 590.62;
+              const ratio = phaseTotal > 0 ? Math.max(0, Math.min(1, s.timeLeft / phaseTotal)) : 0;
+              const dashOff = (circ * (1 - ratio)).toFixed(2);
+              const ringStroke = s.phase === 'rest' ? '#0A84FF' : (s.phase === 'switch' ? '#FF9F0A' : '#14B8A6');
+              const phaseLbl = s.running
+                ? (s.phase === 'rest' ? 'RECUPERO' : (s.phase === 'switch' ? 'CAMBIA LATO' : `SERIE ${s.serieCurr}/${ex.serie}${ex.bilaterale ? ' · LATO ' + s.side : ''}`))
+                : `TIMER GUIDATO · ${ex.serie}×${ex.durata_sec}s`;
+              return `
+                <div class="p-5 rounded-[26px] bg-[#1C1C1E] border border-white/10 flex flex-col items-center">
+                  <div class="relative w-[216px] h-[216px] flex items-center justify-center mb-3">
+                    <svg width="216" height="216" class="-rotate-90">
+                      <circle cx="108" cy="108" r="94" stroke="rgba(255,255,255,0.12)" stroke-width="10" fill="none" />
+                      <circle id="timerRingArc" cx="108" cy="108" r="94" stroke="${ringStroke}" stroke-width="10" fill="none"
+                        stroke-dasharray="${circ}" stroke-dashoffset="${dashOff}" stroke-linecap="round" class="transition-all duration-700" />
+                    </svg>
+                    <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                      <div class="text-[10px] font-extrabold uppercase tracking-widest mb-1" style="color:${ringStroke}" id="timerPhaseLabel">${phaseLbl}</div>
+                      <div class="text-[44px] leading-none font-extrabold tabular-nums text-white tracking-tight" id="timerDisplay">${formatDuration(s.timeLeft)}</div>
+                      <div class="text-[11px] font-semibold text-slate-400 mt-1.5">Serie ${s.serieCurr} di ${ex.serie || 1}</div>
+                    </div>
+                  </div>
+                  <button onclick="toggleGuidedTimer()" class="w-full max-w-[220px] py-3 rounded-full font-extrabold text-sm shadow-lg active:scale-95 transition ${s.running ? 'bg-white/15 text-white' : 'bg-[#14B8A6] text-slate-950'}">
+                    ${s.running ? 'Pausa' : 'Avvia timer'}
+                  </button>
+                </div>`;
+            })() : `
+              <div class="px-4 py-3 rounded-2xl bg-[#1C1C1E] border border-white/10 flex items-center justify-between">
                 <span class="text-xs font-semibold text-slate-400">Tempo attivo</span>
-                <span class="font-mono font-extrabold text-sm text-teal-300" id="upTimerDisplay">${formatDuration(s.elapsedEx)}</span>
+                <span class="font-bold tabular-nums text-sm text-[#14B8A6]" id="upTimerDisplay">${formatDuration(s.elapsedEx)}</span>
               </div>`}
 
             ${s.pianoBShown ? `
@@ -5393,10 +5725,10 @@
             <h2 class="text-xl font-extrabold text-slate-900 mb-1">Come stai adesso?</h2>
             <p class="text-xs text-slate-500 mb-4">Partenza: ${s.prePain}/10 · <span id="deltaVal">Variazione: ${delta > 0 ? '+' + delta : delta}</span></p>
             <div class="text-center mb-4">
-              <div class="text-5xl font-extrabold mb-2" style="color:${pm.color}" id="postPainVal">${s.postPain}</div>
+              <div class="text-5xl font-extrabold tabular-nums mb-2" style="color:${pm.color}" id="postPainVal">${s.postPain}</div>
               <span class="px-3 py-1 rounded-full text-xs font-bold ${pm.bg}" id="postPainLbl">${pm.label}</span>
             </div>
-            <input type="range" min="0" max="10" value="${s.postPain}" style="color:${pm.color}" oninput="updatePainSlider('post', this)" class="w-full mb-4" />
+            <div class="mb-4">${renderPainPillsHtml('post', s.postPain)}</div>
             ${(() => {
               const tl = trafficLightMeta(s.postPain, s.prePain, true);
               return `<div id="postTrafficBox" class="p-3.5 rounded-2xl border mb-5 ${tl.cls}">
@@ -5430,19 +5762,24 @@
       document.getElementById('app').innerHTML = `
         ${topBanner}
         ${isImmersivePlay ? '' : `
-          <header class="glass border-b border-slate-200/70 px-4 py-3 flex items-center justify-between sticky top-0 z-20">
-            <div>
-              <div class="text-[10px] font-bold uppercase tracking-widest text-teal-700">${esc(STATE.studioName)}</div>
-              <h1 class="text-sm font-extrabold text-slate-900">Ciao, ${esc(firstName)}</h1>
+          <header class="glass border-b border-black/[0.08] px-4 pt-safe pb-3 flex items-center justify-between sticky top-0 z-20">
+            <div class="min-w-0">
+              <div class="text-[10px] font-bold uppercase tracking-wider text-[#8E8E93]">${esc(formatTodayHeaderDate())} · ${esc(STATE.studioName)}</div>
+              <h1 class="text-[20px] font-extrabold tracking-tight text-[#1C1C1E] truncate">Ciao, ${esc(firstName)}</h1>
             </div>
-            ${STATE.session ? `<button onclick="cancelSession()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">Esci</button>` : `<button onclick="openPatientSecurityModal()" class="p-2 rounded-xl bg-white border border-slate-200/80 text-slate-500 active:scale-95" title="Sicurezza e PIN">${ICONS.key}</button>`}
+            ${STATE.session ? `<button onclick="cancelSession()" class="px-3.5 py-1.5 rounded-full bg-[#F2F2F7] text-xs font-bold text-[#3C3C43] active:scale-95">Esci</button>` : `<button onclick="openPatientSecurityModal()" class="w-9 h-9 rounded-full bg-[#F2F2F7] text-[#3C3C43] flex items-center justify-center active:scale-95 shrink-0" title="Sicurezza e PIN">${ICONS.key}</button>`}
           </header>`}
-        <main class="p-4">${content}</main>`;
+        <main class="p-4 ${isImmersivePlay ? 'pt-safe' : ''}">${content}</main>`;
 
       if (window._pendingPlayerSlots && window._pendingPlayerSlots.length) {
         const list = window._pendingPlayerSlots;
         window._pendingPlayerSlots = [];
         list.forEach(item => hydrateVideoSlot(item.id, item.url, false, item.compact));
+      }
+      if (window._pendingPatientThumbs && window._pendingPatientThumbs.length) {
+        const tlist = window._pendingPatientThumbs;
+        window._pendingPatientThumbs = [];
+        hydratePendingThumbSlots(tlist);
       }
     }
 
@@ -5600,6 +5937,12 @@
         }
         const el = document.getElementById('timerDisplay');
         if (el) el.textContent = formatDuration(s.timeLeft);
+        const arc = document.getElementById('timerRingArc');
+        if (arc) {
+          const tot = s.phase === 'rest' ? (ex.recupero_sec || 30) : (s.phase === 'switch' ? 5 : (ex.durata_sec || 30));
+          const ratio = tot > 0 ? Math.max(0, Math.min(1, s.timeLeft / tot)) : 0;
+          arc.setAttribute('stroke-dashoffset', (590.62 * (1 - ratio)).toFixed(2));
+        }
       }, 1000);
       render();
     }
