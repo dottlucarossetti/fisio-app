@@ -74,7 +74,9 @@
 
   <script>
     const APP_CFG = window.APP_CONFIG || {};
-    const STORAGE_ADMIN_KEY = 'studio_rossetti_admin_pin_v2';
+    const STORAGE_LEGACY_ADMIN_KEY = 'studio_rossetti_admin_pin_v2';
+    const STORAGE_ADMIN_SESSION_KEY = 'studio_rossetti_admin_sess_v52';
+    const STORAGE_PAT_SESSION_KEY = 'studio_rossetti_pat_sess_v52';
     const STORAGE_A2HS_KEY = 'studio_rossetti_a2hs_v3';
     const STORAGE_GAS_KEY = 'studio_rossetti_gas_url_v5';
     const STORAGE_OS_KEY = 'studio_rossetti_onesignal_id_v5';
@@ -177,7 +179,10 @@
       printer: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 9V2h12v7M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>',
       layers: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>',
       rocket: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>',
-      save: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 21v-8H7v8M7 3v5h8"/></svg>'
+      save: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 21v-8H7v8M7 3v5h8"/></svg>',
+      lock: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M7 11V7a5 5 0 0110 0v4"/></svg>',
+      key: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 7a4 4 0 11-7.75 1.38L3 12.63V16h3v-2h2v-2h1.62A4 4 0 0115 7z"/></svg>',
+      ban: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M5.64 5.64l12.72 12.72"/></svg>'
     };
 
     const STATE = {
@@ -223,7 +228,8 @@
       playSideBySide: false,
       ttsEnabled: true,
       vcSideBySide: false,
-      vcSlowMo: false
+      vcSlowMo: false,
+      patientAccessError: null
     };
 
     let audioCtx = null;
@@ -302,7 +308,11 @@
           if (okCb) okCb(parsed.data);
         })
         .catch(err => {
-          if (failCb) failCb(err instanceof Error ? err : new Error(String(err)));
+          const rawMsg = err && err.message ? String(err.message) : String(err || 'Errore');
+          if (handleGlobalAuthError(rawMsg, fnName)) return;
+          const cleanErr = new Error(stripErrorPrefix(rawMsg));
+          cleanErr.rawMessage = rawMsg;
+          if (failCb) failCb(cleanErr);
         });
     }
 
@@ -317,6 +327,81 @@
         }
       });
       return proxy;
+    }
+
+    function getSavedPatientSession() {
+      const raw = safeStorageGet(STORAGE_PAT_SESSION_KEY);
+      if (!raw) return null;
+      try {
+        const obj = JSON.parse(raw);
+        if (obj && obj.token && obj.sessionToken) return obj;
+      } catch (e) {}
+      return null;
+    }
+
+    function savePatientSession(token, sessionToken) {
+      if (!token || !sessionToken || STATE.previewReturnToAdmin) return;
+      safeStorageSet(STORAGE_PAT_SESSION_KEY, JSON.stringify({
+        token: String(token),
+        sessionToken: String(sessionToken)
+      }));
+    }
+
+    function clearPatientSession() {
+      safeStorageRemove(STORAGE_PAT_SESSION_KEY);
+    }
+
+    function stripErrorPrefix(msg) {
+      return String(msg || '').replace(/^(BLOCKED|SESSION_EXPIRED|SESSION_INVALID|ADMIN_SESSION_EXPIRED|LOCKED):/, '').trim();
+    }
+
+    function handleGlobalAuthError(rawMsg, fnName) {
+      const m = String(rawMsg || '');
+      // Let boot/resume handlers decide fallback without double rendering
+      if (fnName === 'apiAdminSessionResume' || fnName === 'apiPatientSessionResume') return false;
+
+      if (m.startsWith('ADMIN_SESSION_EXPIRED:') && STATE.mode === 'admin') {
+        setSyncing(-99);
+        safeStorageRemove(STORAGE_ADMIN_SESSION_KEY);
+        STATE.adminPin = '';
+        STATE.mode = 'admin_gate';
+        closeModal();
+        render();
+        showToast(stripErrorPrefix(m), true);
+        return true;
+      }
+
+      if (!STATE.previewReturnToAdmin && (STATE.mode === 'patient' || STATE.mode === 'patient_gate')) {
+        if (m.startsWith('BLOCKED:')) {
+          setSyncing(-99);
+          stopAllTimers(); stopSpeech(); releaseWakeLock();
+          clearPatientSession();
+          oneSignalLogout();
+          STATE.session = null;
+          STATE.patientPin = '';
+          STATE.patientData = null;
+          STATE.patientAccessError = { kind: 'blocked', msg: stripErrorPrefix(m) };
+          STATE.mode = 'patient_blocked';
+          closeModal();
+          render();
+          return true;
+        }
+        if (m.startsWith('SESSION_EXPIRED:') || m.startsWith('SESSION_INVALID:')) {
+          setSyncing(-99);
+          stopAllTimers(); stopSpeech(); releaseWakeLock();
+          clearPatientSession();
+          oneSignalLogout();
+          STATE.session = null;
+          STATE.patientPin = '';
+          STATE.patientData = null;
+          STATE.patientAccessError = { kind: 'expired', msg: stripErrorPrefix(m) };
+          STATE.mode = 'patient_blocked';
+          closeModal();
+          render();
+          return true;
+        }
+      }
+      return false;
     }
 
     function registerPwaServiceWorker() {
@@ -453,8 +538,69 @@
       return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
     }
 
+    function loadPatientPublicMetaAndGate(token) {
+      STATE.patientToken = token;
+      renderLoading('Apertura del tuo percorso...');
+      gasRun()
+        .withSuccessHandler(meta => {
+          STATE.patientPublicMeta = meta;
+          STATE.studioName = meta.studioName || INITIAL_STUDIO_NAME;
+          if (meta.onesignalAppId) initOneSignalSdk(meta.onesignalAppId);
+          if (meta.blocked) {
+            clearPatientSession();
+            STATE.patientAccessError = { kind: 'blocked', msg: 'Accesso al percorso non attivo. Contatta lo studio per informazioni.' };
+            STATE.mode = 'patient_blocked';
+          } else {
+            STATE.mode = 'patient_gate';
+          }
+          render();
+        })
+        .withFailureHandler(err => showToast(err.message, true))
+        .apiGetPatientPublicMeta(token);
+    }
+
+    function resumeSavedPatientSession(savedPat, fallbackToQrGate) {
+      renderLoading('Apertura del tuo percorso...');
+      gasRun()
+        .withSuccessHandler(data => {
+          STATE.patientToken = savedPat.token;
+          STATE.patientPin = data.sessionToken || savedPat.sessionToken;
+          STATE.patientData = data;
+          STATE.studioName = data.studioName || INITIAL_STUDIO_NAME;
+          STATE.session = null;
+          STATE.patientAccessError = null;
+          if (data.onesignalAppId) initOneSignalSdk(data.onesignalAppId);
+          if (data.patient && data.patient.id) oneSignalIdentify(data.patient.id);
+          STATE.mode = 'patient';
+          render();
+        })
+        .withFailureHandler(err => {
+          const raw = (err && err.rawMessage) || (err && err.message) || '';
+          clearPatientSession();
+          oneSignalLogout();
+          if (raw.startsWith('BLOCKED:')) {
+            STATE.patientAccessError = { kind: 'blocked', msg: stripErrorPrefix(raw) };
+            STATE.mode = 'patient_blocked';
+            render();
+            return;
+          }
+          if (fallbackToQrGate && INITIAL_TOKEN) {
+            loadPatientPublicMetaAndGate(INITIAL_TOKEN);
+            return;
+          }
+          STATE.patientAccessError = {
+            kind: 'expired',
+            msg: stripErrorPrefix(raw) || 'Sessione scaduta. Inquadra nuovamente il QR ricevuto in studio.'
+          };
+          STATE.mode = 'patient_blocked';
+          render();
+        })
+        .apiPatientSessionResume(savedPat.token, savedPat.sessionToken);
+    }
+
     function init() {
       registerPwaServiceWorker();
+      safeStorageRemove(STORAGE_LEGACY_ADMIN_KEY);
       STATE.a2hsDismissed = safeStorageGet(STORAGE_A2HS_KEY) === '1';
       const savedTts = safeStorageGet(STORAGE_TTS_KEY);
       STATE.ttsEnabled = savedTts === null ? true : savedTts === '1';
@@ -468,41 +614,50 @@
         initOneSignalSdk();
       }
 
+      const savedPat = getSavedPatientSession();
+
+      // 1. Ingresso tramite QR / link paziente (?p=TOKEN)
       if (INITIAL_TOKEN) {
-        renderLoading('Apertura del tuo percorso...');
-        gasRun()
-          .withSuccessHandler(meta => {
-            STATE.patientPublicMeta = meta;
-            STATE.studioName = meta.studioName || INITIAL_STUDIO_NAME;
-            if (meta.onesignalAppId) initOneSignalSdk(meta.onesignalAppId);
-            STATE.mode = 'patient_gate';
-            render();
-          })
-          .withFailureHandler(err => showToast(err.message, true))
-          .apiGetPatientPublicMeta(INITIAL_TOKEN);
+        if (savedPat && savedPat.token === INITIAL_TOKEN) {
+          resumeSavedPatientSession(savedPat, true);
+          return;
+        }
+        loadPatientPublicMetaAndGate(INITIAL_TOKEN);
         return;
       }
 
-      const savedPin = safeStorageGet(STORAGE_ADMIN_KEY);
-      if (savedPin) {
+      // 2. Ingresso senza ?p= (icona Home o URL diretto): prima controlla sessione Studio, poi sessione Paziente
+      const savedAdminSess = safeStorageGet(STORAGE_ADMIN_SESSION_KEY);
+      if (savedAdminSess) {
         renderLoading('Accesso allo studio...');
         gasRun()
           .withSuccessHandler(res => {
-            STATE.adminPin = savedPin;
+            STATE.adminPin = res.adminSessionToken || savedAdminSess;
             applyBundle(res);
             oneSignalIdentify('therapist_admin');
             STATE.mode = 'admin';
             render();
           })
           .withFailureHandler(() => {
-            safeStorageRemove(STORAGE_ADMIN_KEY);
-            STATE.mode = 'admin_gate';
-            render();
+            safeStorageRemove(STORAGE_ADMIN_SESSION_KEY);
+            if (savedPat) {
+              resumeSavedPatientSession(savedPat, false);
+            } else {
+              STATE.mode = 'admin_gate';
+              render();
+            }
           })
-          .apiAdminLogin(savedPin);
-      } else {
-        render();
+          .apiAdminSessionResume(savedAdminSess);
+        return;
       }
+
+      if (savedPat) {
+        resumeSavedPatientSession(savedPat, false);
+        return;
+      }
+
+      STATE.mode = 'admin_gate';
+      render();
     }
 
     function setSyncing(delta) {
@@ -841,7 +996,7 @@
         if (btn) { btn.disabled = false; btn.textContent = 'Riprova ascolto'; }
       };
 
-      if (isAdmin) gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataAdmin(STATE.adminPin, audioUrl);
+      if (isAdmin || STATE.previewReturnToAdmin) gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataAdmin(STATE.adminPin, audioUrl);
       else gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, audioUrl);
     }
 
@@ -1307,7 +1462,7 @@
         target.innerHTML = embed ? `<iframe src="${esc(embed)}" class="w-full h-full border-0" allow="autoplay; fullscreen" allowfullscreen></iframe>` : '';
       };
 
-      if (isAdmin) gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataAdmin(STATE.adminPin, url);
+      if (isAdmin || STATE.previewReturnToAdmin) gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataAdmin(STATE.adminPin, url);
       else gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, url);
     }
 
@@ -1831,18 +1986,21 @@
         if (!m || !m.url || isPendingVideo(m.url) || !isDriveVideoUrl(m.url)) return;
         if (MEDIA_BLOB_CACHE[m.url] || MEDIA_FETCH_INFLIGHT[m.url]) return;
         MEDIA_FETCH_INFLIGHT[m.url] = true;
-        gasRun()
-          .withSuccessHandler(res => {
-            delete MEDIA_FETCH_INFLIGHT[m.url];
-            if (res && res.ok && res.base64) {
-              MEDIA_BLOB_CACHE[m.url] = {
-                blobUrl: base64ToBlobUrl(res.base64, res.mimeType),
-                mediaKind: res.mediaKind || (String(res.mimeType || '').startsWith('image/') ? 'image' : 'video')
-              };
-            }
-          })
-          .withFailureHandler(() => { delete MEDIA_FETCH_INFLIGHT[m.url]; })
-          .apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, m.url);
+        const onPreloadDone = (res) => {
+          delete MEDIA_FETCH_INFLIGHT[m.url];
+          if (res && res.ok && res.base64) {
+            MEDIA_BLOB_CACHE[m.url] = {
+              blobUrl: base64ToBlobUrl(res.base64, res.mimeType),
+              mediaKind: res.mediaKind || (String(res.mimeType || '').startsWith('image/') ? 'image' : 'video')
+            };
+          }
+        };
+        const onPreloadFail = () => { delete MEDIA_FETCH_INFLIGHT[m.url]; };
+        if (STATE.previewReturnToAdmin) {
+          gasRun().withSuccessHandler(onPreloadDone).withFailureHandler(onPreloadFail).apiGetVideoDataAdmin(STATE.adminPin, m.url);
+        } else {
+          gasRun().withSuccessHandler(onPreloadDone).withFailureHandler(onPreloadFail).apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, m.url);
+        }
       });
     }
 
@@ -2016,6 +2174,7 @@
       if (STATE.mode === 'admin_gate') return renderAdminGate();
       if (STATE.mode === 'admin') return renderAdminApp();
       if (STATE.mode === 'patient_gate') return renderPatientGate();
+      if (STATE.mode === 'patient_blocked') return renderPatientBlocked();
       if (STATE.mode === 'patient') return renderPatientApp();
     }
 
@@ -2024,7 +2183,7 @@
         <div class="min-h-screen flex flex-col justify-center p-6 animate-fade">
           <div class="card rounded-3xl p-7">
             <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-500 to-emerald-600 text-white flex items-center justify-center font-extrabold text-lg shadow-md mb-4">LR</div>
-            <div class="text-[11px] font-bold uppercase tracking-widest text-teal-700 mb-1">Studio 5.1</div>
+            <div class="text-[11px] font-bold uppercase tracking-widest text-teal-700 mb-1">Studio 5.2</div>
             <h1 class="text-xl font-extrabold text-slate-900 mb-1">${esc(STATE.studioName)}</h1>
             <p class="text-xs text-slate-500 mb-6">Pazienti, percorsi clinici, fasi progressive ed esercizi domiciliari.</p>
             <input id="adminPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="PIN studio"
@@ -2047,9 +2206,10 @@
       renderLoading('Accesso allo studio...');
       gasRun()
         .withSuccessHandler(res => {
-          STATE.adminPin = pin;
-          if (remember) safeStorageSet(STORAGE_ADMIN_KEY, pin);
-          else safeStorageRemove(STORAGE_ADMIN_KEY);
+          const sessToken = res.adminSessionToken || pin;
+          STATE.adminPin = sessToken;
+          if (remember && sessToken.startsWith('adm_')) safeStorageSet(STORAGE_ADMIN_SESSION_KEY, sessToken);
+          else safeStorageRemove(STORAGE_ADMIN_SESSION_KEY);
           applyBundle(res); oneSignalIdentify('therapist_admin'); STATE.mode = 'admin'; render();
         })
         .withFailureHandler(err => { STATE.mode = 'admin_gate'; render(); showToast(err.message, true); })
@@ -2058,16 +2218,34 @@
 
     function refreshStudio(silent) {
       setSyncing(1);
-      gasRun()
-        .withSuccessHandler(res => { setSyncing(-1); applyBundle(res); render(); if (!silent) showToast('Dati aggiornati'); })
-        .withFailureHandler(err => { setSyncing(-1); if (!silent) showToast(err.message, true); })
-        .apiAdminLogin(STATE.adminPin);
+      const onOk = (res) => { setSyncing(-1); applyBundle(res); render(); if (!silent) showToast('Dati aggiornati'); };
+      const onErr = (err) => { setSyncing(-1); if (!silent) showToast(err.message, true); };
+      if (String(STATE.adminPin || '').startsWith('adm_')) {
+        gasRun().withSuccessHandler(onOk).withFailureHandler(onErr).apiAdminSessionResume(STATE.adminPin);
+      } else {
+        gasRun().withSuccessHandler(onOk).withFailureHandler(onErr).apiAdminLogin(STATE.adminPin);
+      }
     }
 
     function adminLogout() {
+      const oldSess = STATE.adminPin;
+      if (oldSess && oldSess.startsWith('adm_')) {
+        gasRun().withSuccessHandler(() => {}).withFailureHandler(() => {}).apiAdminLogout(oldSess);
+      }
       oneSignalLogout();
-      safeStorageRemove(STORAGE_ADMIN_KEY);
+      safeStorageRemove(STORAGE_ADMIN_SESSION_KEY);
       STATE.adminPin = ''; STATE.mode = 'admin_gate'; closeModal(); render();
+    }
+
+    function revokeOtherAdminSessions() {
+      if (!confirm('Disconnettere tutti gli altri dispositivi collegati allo Studio?')) return;
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(bundle => {
+          setSyncing(-1); applyBundle(bundle); showToast('Altri dispositivi disconnessi ✓'); openSettingsModal();
+        })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiAdminRevokeAllSessions(STATE.adminPin, true);
     }
 
     function applyBundle(res) {
@@ -2210,7 +2388,8 @@
       const p = STATE.patients.find(x => x.id === patientId);
       if (!p) return;
       const link = `${STATE.webAppUrl}?p=${encodeURIComponent(p.token)}`;
-      const msg = `Ciao ${p.nome.split(' ')[0]}, ecco il link personale del tuo percorso esercizi:\n${link}\n\nPIN di accesso: la tua data di nascita nel formato ggmmaa (6 cifre).`;
+      const pinLine = p.pin_custom ? 'PIN di accesso: il tuo PIN personale a 6 cifre.' : 'PIN di accesso: la tua data di nascita nel formato ggmmaa (6 cifre).';
+      const msg = `Ciao ${p.nome.split(' ')[0]}, ecco il link personale del tuo percorso esercizi:\n${link}\n\n${pinLine}`;
       openWhatsApp(p.telefono, msg);
     }
 
@@ -2241,7 +2420,7 @@
       document.getElementById('app').innerHTML = `
         <header class="sticky top-0 z-30 glass border-b border-slate-200/70 px-4 py-3 flex items-center justify-between">
           <div class="min-w-0">
-            <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-600">Studio 5.1</div>
+            <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-600">Studio 5.2</div>
             <h1 class="text-sm font-extrabold text-slate-900 truncate">${esc(STATE.studioName)}</h1>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -2337,12 +2516,13 @@
         <div class="card rounded-3xl p-4 mb-3.5">
           <div class="flex items-start justify-between gap-2 mb-3">
             <div class="min-w-0">
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap">
                 <h2 class="text-lg font-extrabold text-slate-900 truncate">${esc(selected.nome)}</h2>
                 <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${sm.cls}">${esc(sm.label)}</span>
+                ${selected.accesso_bloccato ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-50 text-red-700 border border-red-200">Accesso bloccato</span>` : ''}
               </div>
               <div class="text-xs text-slate-400 mt-0.5">
-                PIN <strong class="font-mono text-slate-600">${esc(selected.pin)}</strong>
+                ${selected.pin_custom ? `<strong class="text-teal-700">PIN personalizzato</strong>` : `PIN <strong class="font-mono text-slate-600">${esc(selected.pin)}</strong>`}
                 ${selected.allow_patient_whatsapp ? ` &bull; WA paziente attivo` : ''}
                 ${pPercorsi.length > 0 ? ` &bull; ${activePercorsi.length} percors${activePercorsi.length === 1 ? 'o attivo' : 'i attivi'}${closedPercorsi.length ? `, ${closedPercorsi.length} arch.` : ''}` : ''}
               </div>
@@ -2633,22 +2813,117 @@
         .apiUpdatePercorsoStatus(STATE.adminPin, percorsoId, newStatus, undefined, null);
     }
 
-    function changePatientStatus(patientId, newStatus) {
+    function changePatientStatus(patientId, newStatus, blockAccessOption) {
       const p = STATE.patients.find(x => x.id === patientId);
       const oldStatus = p ? p.stato : 'attivo';
-      if (p) { p.stato = newStatus; p.attivo_in_studio = newStatus === 'in_studio'; }
+      const oldBlocked = p ? Boolean(p.accesso_bloccato) : false;
+      if (p) {
+        p.stato = newStatus;
+        p.attivo_in_studio = newStatus === 'in_studio';
+        if (blockAccessOption !== undefined && blockAccessOption !== null) p.accesso_bloccato = Boolean(blockAccessOption);
+      }
       if (newStatus === 'in_studio') { STATE.selectedPatientId = patientId; STATE.selectedPercorsoId = null; STATE.selectedFaseId = null; ensureSelectionsForPatient(patientId); STATE.activeTab = 'studio'; }
       else if (STATE.selectedPatientId === patientId && STATE.activeTab === 'studio') {
         const nextRoom = STATE.patients.find(x => x.stato === 'in_studio');
         if (nextRoom) { STATE.selectedPatientId = nextRoom.id; STATE.selectedPercorsoId = null; STATE.selectedFaseId = null; ensureSelectionsForPatient(nextRoom.id); }
       }
       render();
-      showToast(newStatus === 'in_studio' ? 'Spostato In studio' : (newStatus === 'non_attivo' ? 'Archiviato' : 'Spostato in Attivi'));
+      const msg = newStatus === 'in_studio' ? 'Spostato In studio'
+        : (newStatus === 'non_attivo' ? (blockAccessOption ? 'Archiviato e accesso bloccato ✓' : 'Archiviato') : 'Spostato in Attivi');
+      showToast(msg);
       setSyncing(1);
       gasRun()
         .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
-        .withFailureHandler(err => { setSyncing(-1); if (p) { p.stato = oldStatus; p.attivo_in_studio = oldStatus === 'in_studio'; } render(); showToast(err.message, true); })
-        .apiUpdatePatientStatus(STATE.adminPin, patientId, newStatus);
+        .withFailureHandler(err => {
+          setSyncing(-1);
+          if (p) { p.stato = oldStatus; p.attivo_in_studio = oldStatus === 'in_studio'; p.accesso_bloccato = oldBlocked; }
+          render(); showToast(err.message, true);
+        })
+        .apiUpdatePatientStatus(STATE.adminPin, patientId, newStatus, blockAccessOption === undefined ? null : Boolean(blockAccessOption));
+    }
+
+    function openArchivePatientModal(patientId) {
+      const p = STATE.patients.find(x => x.id === patientId);
+      if (!p) return;
+      openSheet(`Archivia ${p.nome}`, `
+        <div class="space-y-3">
+          <p class="text-xs text-slate-600 leading-relaxed">Scegli se bloccare subito anche l'accesso all'app per questo paziente oppure lasciarlo attivo per consultare gli esercizi di mantenimento.</p>
+          <button type="button" onclick="closeModal(); changePatientStatus('${esc(p.id)}','non_attivo',true);"
+            class="w-full text-left p-4 rounded-2xl bg-red-600 text-white shadow-md active:scale-[0.98]">
+            <div class="text-sm font-extrabold mb-0.5">Archivia e blocca accesso app</div>
+            <div class="text-[11px] text-red-100">Disconnette subito eventuali dispositivi e interrompe le notifiche push.</div>
+          </button>
+          <button type="button" onclick="closeModal(); changePatientStatus('${esc(p.id)}','non_attivo',false);"
+            class="w-full text-left p-4 rounded-2xl bg-slate-50 border border-slate-200 active:bg-slate-100">
+            <div class="text-sm font-extrabold text-slate-900 mb-0.5">Archivia mantenendo accesso</div>
+            <div class="text-[11px] text-slate-500">Il paziente può comunque riaprire la sua scheda per mantenimento.</div>
+          </button>
+        </div>`);
+    }
+
+    function setPatientAccessBlock(patientId, blocked, reopenQr) {
+      const p = STATE.patients.find(x => x.id === patientId);
+      const prev = p ? Boolean(p.accesso_bloccato) : false;
+      if (p) p.accesso_bloccato = Boolean(blocked);
+      render();
+      showToast(blocked ? 'Accesso app bloccato ✓' : 'Accesso app riattivato ✓');
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(bundle => {
+          setSyncing(-1); applyBundle(bundle); render();
+          if (reopenQr) openQrModal(patientId);
+        })
+        .withFailureHandler(err => {
+          setSyncing(-1); if (p) p.accesso_bloccato = prev; render(); showToast(err.message, true);
+        })
+        .apiSetPatientAccessBlock(STATE.adminPin, patientId, Boolean(blocked));
+    }
+
+    function openResetPinModal(patientId, reopenTarget) {
+      const p = STATE.patients.find(x => x.id === patientId);
+      if (!p) return;
+      openSheet(`Reimposta PIN · ${p.nome}`, `
+        <div class="space-y-3.5">
+          <p class="text-xs text-slate-600 leading-relaxed">Inserisci il nuovo PIN a 6 cifre (es. data di nascita <strong>ggmmaa</strong>). Tutti i dispositivi attualmente connessi del paziente verranno disconnessi.</p>
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Nuovo PIN (6 cifre)</label>
+            <input id="resetPinInp" maxlength="6" inputmode="numeric" placeholder="050286"
+              class="w-full px-4 py-3 text-center text-xl tracking-[0.3em] font-mono bg-slate-50 border border-slate-200 rounded-2xl focus:bg-white focus:ring-2 focus:ring-teal-500" />
+          </div>
+        </div>`,
+        `<div class="flex gap-2">
+          <button onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-bold text-slate-600">Annulla</button>
+          <button onclick="submitResetPatientPin('${esc(p.id)}','${esc(reopenTarget || '')}')" class="flex-1 py-3 rounded-2xl bg-teal-600 text-white text-sm font-extrabold">Salva nuovo PIN</button>
+        </div>`);
+    }
+
+    function submitResetPatientPin(patientId, reopenTarget) {
+      const val = (document.getElementById('resetPinInp')?.value || '').replace(/\D/g, '');
+      if (val.length !== 6) return showToast('Inserisci esattamente 6 cifre', true);
+      closeModal(); setSyncing(1);
+      gasRun()
+        .withSuccessHandler(bundle => {
+          setSyncing(-1); applyBundle(bundle); render();
+          showToast('PIN reimpostato ✓');
+          if (reopenTarget === 'qr') openQrModal(patientId);
+          else if (reopenTarget === 'dati') openPatientModal(patientId);
+        })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiResetPatientPin(STATE.adminPin, patientId, val);
+    }
+
+    function regeneratePatientQr(patientId, reopenTarget) {
+      if (!confirm('Generare un nuovo QR e link personale? Il vecchio link smetterà di funzionare e tutti i vecchi telefoni del paziente verranno disconnessi.')) return;
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(res => {
+          setSyncing(-1); applyBundle(res.bundle); render();
+          showToast('Nuovo QR generato ✓');
+          if (reopenTarget === 'qr') openQrModal(patientId);
+          else if (reopenTarget === 'dati') openPatientModal(patientId);
+        })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiRegeneratePatientToken(STATE.adminPin, patientId);
     }
 
     function openReactivatePatientModal(patientId, targetStatus) {
@@ -2829,9 +3104,10 @@
                   <button onclick="selectPatient('${esc(p.id)}'); switchTab('studio');" class="flex items-center gap-3 min-w-0 flex-1 text-left">
                     <span class="w-10 h-10 rounded-2xl font-extrabold text-xs flex items-center justify-center shrink-0 ${p.stato === 'in_studio' ? 'bg-teal-600 text-white' : (p.stato === 'non_attivo' ? 'bg-slate-100 text-slate-400' : 'bg-slate-900 text-white')}">${esc(initials(p.nome))}</span>
                     <div class="min-w-0">
-                      <div class="flex items-center gap-1.5">
+                      <div class="flex items-center gap-1.5 flex-wrap">
                         <span class="font-bold text-sm text-slate-900 truncate">${esc(p.nome)}</span>
                         <span class="px-1.5 py-0.5 rounded-md text-[10px] font-bold border ${sm.cls}">${esc(sm.label)}</span>
+                        ${p.accesso_bloccato ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold bg-red-50 text-red-700 border border-red-200">Bloccato</span>` : ''}
                       </div>
                       <div class="text-[11px] text-slate-500 truncate mt-0.5">${esc(subtitle)}</div>
                     </div>
@@ -2843,7 +3119,7 @@
                       <button onclick="changePatientStatus('${esc(p.id)}','attivo')" class="px-2.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Fine</button>` : `
                       <button onclick="changePatientStatus('${esc(p.id)}','in_studio')" class="px-3 py-2 rounded-xl bg-teal-600 text-white text-xs font-bold">In sala</button>`
                     )}
-                    ${p.stato !== 'non_attivo' ? `<button onclick="changePatientStatus('${esc(p.id)}','non_attivo')" class="px-2 py-2 rounded-xl bg-slate-100 text-slate-500 text-[11px] font-bold">Arch.</button>` : ''}
+                    ${p.stato !== 'non_attivo' ? `<button onclick="openArchivePatientModal('${esc(p.id)}')" class="px-2 py-2 rounded-xl bg-slate-100 text-slate-500 text-[11px] font-bold">Arch.</button>` : ''}
                   </div>
                 </div>`;
             }).join('')}
@@ -4264,8 +4540,20 @@
             </button>
           </div>
 
-          <div><label class="block text-xs font-bold text-slate-600 mb-1.5">Cambia PIN Studio (opzionale)</label><input id="cfgPin" type="password" inputmode="numeric" placeholder="Lascia vuoto per mantenere l'attuale" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm" /></div>
-          <div class="pt-2 border-t border-slate-100"><button onclick="adminLogout()" class="w-full py-2.5 rounded-2xl bg-red-50 text-red-700 text-xs font-bold">Disconnetti questo dispositivo</button></div>
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-slate-800">Sicurezza Studio</span>
+              <span class="text-[10px] font-bold text-slate-500">${Number(c.admin_sessions_count) || 1} dispositiv${(Number(c.admin_sessions_count) || 1) === 1 ? 'o connesso' : 'i connessi'}</span>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Cambia PIN Studio (opzionale)</label>
+              <input id="cfgPin" type="password" inputmode="numeric" placeholder="Lascia vuoto per mantenere l'attuale" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" onclick="revokeOtherAdminSessions()" class="py-2.5 px-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-[11px] font-bold active:scale-95">Scollega altri</button>
+              <button type="button" onclick="adminLogout()" class="py-2.5 px-2 rounded-xl bg-red-50 text-red-700 text-[11px] font-bold active:scale-95">Esci da qui</button>
+            </div>
+          </div>
         </div>`,
         `<div class="flex gap-2">
           <button onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-bold text-slate-600">Annulla</button>
@@ -4303,8 +4591,9 @@
         .withSuccessHandler(bundle => {
           setSyncing(-1);
           if (payload.new_admin_pin && /^\d{4,8}$/.test(payload.new_admin_pin.trim())) {
-            STATE.adminPin = payload.new_admin_pin.trim();
-            if (safeStorageGet(STORAGE_ADMIN_KEY)) safeStorageSet(STORAGE_ADMIN_KEY, STATE.adminPin);
+            if (!String(STATE.adminPin || '').startsWith('adm_')) {
+              STATE.adminPin = payload.new_admin_pin.trim();
+            }
           }
           applyBundle(bundle); render(); showToast('Impostazioni salvate ✓');
         })
@@ -4320,7 +4609,15 @@
         <div class="space-y-3.5">
           <div><label class="block text-xs font-bold text-slate-600 mb-1">Nome o codice</label><input id="pNome" value="${esc(p ? p.nome : '')}" placeholder="es. Marco R." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-semibold" /></div>
           <div class="grid grid-cols-2 gap-2.5">
-            <div><label class="block text-xs font-bold text-slate-600 mb-1">PIN 6 cifre (ggmmaa)</label><input id="pPin" value="${esc(p ? p.pin : '')}" maxlength="6" inputmode="numeric" placeholder="050286" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-mono" /></div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">PIN 6 cifre</label>
+              ${p && p.pin_custom ? `
+                <div class="px-3 py-2.5 bg-teal-50/70 border border-teal-200 rounded-2xl flex items-center justify-between gap-1">
+                  <span class="text-[11px] font-bold text-teal-900 truncate">Personalizzato</span>
+                  <button type="button" onclick="openResetPinModal('${esc(p.id)}','dati')" class="shrink-0 text-[10px] font-extrabold text-teal-700 underline">Reset</button>
+                </div>` : `
+                <input id="pPin" value="${esc(p ? p.pin : '')}" maxlength="6" inputmode="numeric" placeholder="050286" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-mono" />`}
+            </div>
             <div><label class="block text-xs font-bold text-slate-600 mb-1">WhatsApp (con 39)</label><input id="pTel" value="${esc(p ? p.telefono : '')}" inputmode="tel" placeholder="39333..." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm" /></div>
           </div>
           <div>
@@ -4335,6 +4632,25 @@
             <span class="text-xs font-bold text-emerald-900">Pulsante WhatsApp lato paziente</span>
             <input id="pAllowWa" type="checkbox" ${p && p.allow_patient_whatsapp ? 'checked' : ''} class="w-4 h-4 accent-emerald-600" />
           </label>
+
+          ${p ? `
+            <div class="p-3.5 rounded-2xl ${p.accesso_bloccato ? 'bg-red-50 border border-red-200' : 'bg-slate-50 border border-slate-200'} space-y-2.5">
+              <label class="flex items-center justify-between gap-2 cursor-pointer">
+                <div class="min-w-0">
+                  <div class="text-xs font-extrabold ${p.accesso_bloccato ? 'text-red-900' : 'text-slate-800'}">Blocca accesso app</div>
+                  <div class="text-[10px] ${p.accesso_bloccato ? 'text-red-700' : 'text-slate-500'}">Disconnette subito il paziente e ferma le notifiche push</div>
+                </div>
+                <input id="pAccessBlocked" type="checkbox" ${p.accesso_bloccato ? 'checked' : ''} class="w-4 h-4 accent-red-600 shrink-0" />
+              </label>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="openResetPinModal('${esc(p.id)}','dati')" class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-[11px] font-bold active:scale-95">
+                  ${ICONS.key}<span>Reimposta PIN</span>
+                </button>
+                <button type="button" onclick="regeneratePatientQr('${esc(p.id)}','dati')" class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-[11px] font-bold active:scale-95">
+                  ${ICONS.refresh}<span>Rigenera QR</span>
+                </button>
+              </div>
+            </div>` : ''}
           <div>
             <label class="block text-xs font-bold text-slate-600 mb-1">Note generali sul paziente (opzionale)</label>
             <textarea id="pNote" rows="2" placeholder="Note di contatto o anamnesi generale..." class="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-2xl text-xs">${esc(p ? p.note : '')}</textarea>
@@ -4370,15 +4686,18 @@
     }
 
     function savePatient(id) {
+      const pinEl = document.getElementById('pPin');
+      const blkEl = document.getElementById('pAccessBlocked');
       const payload = {
         id: id || null,
         nome: document.getElementById('pNome').value.trim(),
-        pin: document.getElementById('pPin').value.replace(/\D/g, ''),
+        pin: pinEl ? pinEl.value.replace(/\D/g, '') : '',
         telefono: document.getElementById('pTel').value,
         stato: document.getElementById('pStato').value,
         allow_patient_whatsapp: document.getElementById('pAllowWa').checked,
         note: document.getElementById('pNote').value.trim()
       };
+      if (blkEl) payload.accesso_bloccato = blkEl.checked;
       if (!id) {
         payload.first_percorso_titolo = document.getElementById('pFirstPrc').value.trim() || 'Percorso principale';
         payload.first_obiettivo = document.getElementById('pFirstGoal').value.trim();
@@ -4386,7 +4705,7 @@
         payload.first_fase_titolo = 'Controllo sintomi e mobilità';
       }
       if (!payload.nome) return showToast('Inserisci il nome paziente', true);
-      if (payload.pin.length !== 6) return showToast('Il PIN deve avere 6 cifre (ggmmaa)', true);
+      if (pinEl && payload.pin.length !== 6) return showToast('Il PIN deve avere 6 cifre (ggmmaa)', true);
       closeModal(); setSyncing(1);
       gasRun()
         .withSuccessHandler(res => {
@@ -4415,13 +4734,26 @@
       const p = STATE.patients.find(x => x.id === patientId);
       if (!p) return;
       const link = `${STATE.webAppUrl}?p=${encodeURIComponent(p.token)}`;
+      const pinSummary = p.pin_custom
+        ? `<strong class="text-teal-700">personalizzato dal paziente</strong> (<button type="button" onclick="openResetPinModal('${esc(p.id)}','qr')" class="underline text-slate-700 font-bold">Reimposta</button>)`
+        : `<strong class="font-mono text-slate-900">${esc(p.pin)}</strong>`;
+
       openSheet(`Consegna a ${p.nome}`, `
         <div class="text-center">
-          <p class="text-xs text-slate-500 mb-4">Inquadra col telefono del paziente o invia il link. PIN: <strong class="font-mono text-slate-900">${esc(p.pin)}</strong></p>
+          ${p.accesso_bloccato ? `
+            <div class="p-3 rounded-2xl bg-red-50 border border-red-200 text-left flex items-center justify-between gap-2 mb-4">
+              <div class="text-xs text-red-900"><strong>Accesso app bloccato.</strong> Il paziente non potrà entrare finché non lo riattivi.</div>
+              <button type="button" onclick="setPatientAccessBlock('${esc(p.id)}', false, true)" class="shrink-0 px-3 py-1.5 rounded-xl bg-red-600 text-white text-[11px] font-bold">Sblocca</button>
+            </div>` : ''}
+          <p class="text-xs text-slate-500 mb-4">Inquadra col telefono del paziente (resterà connesso dopo il 1° accesso).<br/>PIN: ${pinSummary}</p>
           <div id="qrTarget" class="inline-block p-3.5 bg-white border border-slate-200 rounded-2xl shadow-sm mb-5"></div>
           <div class="space-y-2">
             ${p.telefono ? `<button onclick="sendQrWa('${esc(p.id)}')" class="w-full inline-flex items-center justify-center gap-2 py-3 rounded-2xl bg-emerald-600 text-white text-sm font-bold">${ICONS.wa}<span>Invia su WhatsApp</span></button>` : ''}
             <button onclick="copyPatientLink('${esc(p.id)}')" class="w-full inline-flex items-center justify-center gap-2 py-3 rounded-2xl bg-teal-50 text-teal-800 text-sm font-bold">${ICONS.copy}<span>Copia link scheda</span></button>
+            <div class="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+              <button type="button" onclick="openResetPinModal('${esc(p.id)}','qr')" class="inline-flex items-center justify-center gap-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">${ICONS.key}<span>Reimposta PIN</span></button>
+              <button type="button" onclick="regeneratePatientQr('${esc(p.id)}','qr')" class="inline-flex items-center justify-center gap-1 py-2.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">${ICONS.refresh}<span>Rigenera QR</span></button>
+            </div>
           </div>
         </div>`);
       new QRCode(document.getElementById('qrTarget'), { text: link, width: 192, height: 192 });
@@ -4434,14 +4766,41 @@
     function openPatientPreview(patientId, preferredPercorsoId) {
       const p = STATE.patients.find(x => x.id === patientId);
       if (!p) return;
-      STATE.previewReturnToAdmin = true; STATE.patientToken = p.token; STATE.patientPin = p.pin;
+      STATE.previewReturnToAdmin = true; STATE.patientToken = p.token; STATE.patientPin = '';
       STATE.patientSelectedPercorsoId = preferredPercorsoId || null;
       STATE.lastCompletedSummary = null;
       renderLoading('Apertura modalità prova...');
       gasRun()
         .withSuccessHandler(data => { STATE.patientData = data; STATE.mode = 'patient'; STATE.session = null; render(); })
         .withFailureHandler(err => { STATE.previewReturnToAdmin = false; STATE.mode = 'admin'; render(); showToast(err.message, true); })
-        .apiPatientLogin(p.token, p.pin);
+        .apiAdminPreviewPatient(STATE.adminPin, patientId);
+    }
+
+    function goToAdminGate() {
+      STATE.patientAccessError = null;
+      STATE.mode = 'admin_gate';
+      render();
+    }
+
+    function renderPatientBlocked() {
+      const info = STATE.patientAccessError || { kind: 'expired', msg: 'Per accedere alla tua scheda inquadra nuovamente il QR ricevuto in studio.' };
+      const isBlocked = info.kind === 'blocked';
+      document.getElementById('app').innerHTML = `
+        <div class="min-h-screen flex flex-col justify-between p-6 max-w-sm mx-auto animate-fade">
+          <div class="flex-1 flex flex-col justify-center">
+            <div class="card rounded-3xl p-7 text-center">
+              <div class="w-12 h-12 mx-auto rounded-2xl ${isBlocked ? 'bg-slate-100 text-slate-600' : 'bg-teal-50 text-teal-700'} flex items-center justify-center mb-4">
+                ${isBlocked ? ICONS.lock : ICONS.qr}
+              </div>
+              <div class="text-[10px] font-extrabold uppercase tracking-widest text-teal-700 mb-1">${esc(STATE.studioName)}</div>
+              <h1 class="text-lg font-extrabold text-slate-900 mb-2">${isBlocked ? 'Accesso non attivo' : 'Sessione terminata'}</h1>
+              <p class="text-xs text-slate-500 leading-relaxed">${esc(info.msg)}</p>
+            </div>
+          </div>
+          <div class="text-center pb-4">
+            <button type="button" onclick="goToAdminGate()" class="text-[11px] font-semibold text-slate-400 underline underline-offset-4">Area Studio</button>
+          </div>
+        </div>`;
     }
 
     function renderPatientGate() {
@@ -4450,14 +4809,24 @@
         document.getElementById('app').innerHTML = `<div class="min-h-screen flex items-center justify-center p-6 text-center"><div class="card rounded-3xl p-7"><p class="font-extrabold text-slate-900 mb-1">Scheda non trovata</p><p class="text-xs text-slate-500">Verifica il link ricevuto dal fisioterapista.</p></div></div>`;
         return;
       }
+      if (meta && meta.blocked) {
+        STATE.patientAccessError = { kind: 'blocked', msg: 'Accesso al percorso non attivo. Contatta lo studio per informazioni.' };
+        STATE.mode = 'patient_blocked';
+        return renderPatientBlocked();
+      }
       const len = STATE.pinEntry.length;
+      const pinPrompt = (meta && meta.pinCustom)
+        ? 'Digita il tuo <strong>PIN personale</strong> (6 cifre)'
+        : 'Digita la tua data di nascita (<strong>ggmmaa</strong>)';
+
       document.getElementById('app').innerHTML = `
         <div class="min-h-screen flex flex-col justify-between p-6 max-w-sm mx-auto animate-fade">
           <div class="text-center pt-8">
             <div class="inline-block px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-[11px] font-bold mb-3">${esc(STATE.studioName)}</div>
             <h1 class="text-2xl font-extrabold text-slate-900">Ciao${meta && meta.firstName ? ' ' + esc(meta.firstName) : ''}</h1>
-            <p class="text-xs text-slate-500 mt-1">Digita la tua data di nascita (<strong>ggmmaa</strong>)</p>
+            <p class="text-xs text-slate-500 mt-1">${pinPrompt}</p>
             <div class="flex justify-center gap-3 my-8">${[0,1,2,3,4,5].map(i => `<div class="w-4 h-4 rounded-full transition-all ${i < len ? 'bg-teal-600 scale-110' : 'bg-slate-200'}"></div>`).join('')}</div>
+            <p class="text-[11px] text-slate-400">Dopo il primo accesso resterai connesso su questo telefono.</p>
           </div>
           <div class="grid grid-cols-3 gap-3 pb-6">
             ${[1,2,3,4,5,6,7,8,9].map(n => `<button onclick="tapPinDigit('${n}')" class="h-16 rounded-2xl bg-white border border-slate-200/80 shadow-sm text-2xl font-bold text-slate-800 active:bg-teal-50 active:scale-95 transition">${n}</button>`).join('')}
@@ -4476,7 +4845,13 @@
         renderLoading('Apertura del tuo percorso...');
         gasRun()
           .withSuccessHandler(data => {
-            STATE.patientPin = attempt; STATE.patientData = data; STATE.mode = 'patient'; STATE.session = null;
+            const cred = data.sessionToken || attempt;
+            STATE.pinEntry = '';
+            STATE.patientPin = cred;
+            STATE.patientData = data;
+            STATE.mode = 'patient';
+            STATE.session = null;
+            if (data.sessionToken) savePatientSession(STATE.patientToken, data.sessionToken);
             if (data.onesignalAppId) initOneSignalSdk(data.onesignalAppId);
             if (data.patient && data.patient.id) oneSignalIdentify(data.patient.id);
             render();
@@ -4484,6 +4859,98 @@
           .withFailureHandler(err => { STATE.pinEntry = ''; STATE.mode = 'patient_gate'; render(); showToast(err.message, true); })
           .apiPatientLogin(STATE.patientToken, attempt);
       } else renderPatientGate();
+    }
+
+    function openPatientSecurityModal() {
+      const p = STATE.patientData && STATE.patientData.patient ? STATE.patientData.patient : {};
+      const isCustom = Boolean(p.pin_custom);
+      openSheet('Sicurezza e PIN', `
+        <div class="space-y-4">
+          <div class="p-3.5 rounded-2xl bg-teal-50/70 border border-teal-200/80 text-xs text-teal-950 leading-relaxed">
+            ${isCustom
+              ? 'Stai usando un <strong>PIN personale</strong> (protetto e non visibile a nessuno). Puoi cambiarlo quando vuoi qui sotto.'
+              : 'Al momento il tuo PIN è quello iniziale (data di nascita <strong>ggmmaa</strong>). Se preferisci, puoi sostituirlo con un PIN personale a 6 cifre.'}
+          </div>
+
+          <div class="space-y-2.5">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">PIN attuale (6 cifre)</label>
+              <input id="patCurPin" type="password" inputmode="numeric" maxlength="6" placeholder="••••••"
+                class="w-full px-3.5 py-2.5 text-center text-lg tracking-[0.3em] font-mono bg-slate-50 border border-slate-200 rounded-2xl" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Nuovo PIN personale (6 cifre)</label>
+              <input id="patNewPin1" type="password" inputmode="numeric" maxlength="6" placeholder="••••••"
+                class="w-full px-3.5 py-2.5 text-center text-lg tracking-[0.3em] font-mono bg-slate-50 border border-slate-200 rounded-2xl" />
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">Conferma nuovo PIN</label>
+              <input id="patNewPin2" type="password" inputmode="numeric" maxlength="6" placeholder="••••••"
+                class="w-full px-3.5 py-2.5 text-center text-lg tracking-[0.3em] font-mono bg-slate-50 border border-slate-200 rounded-2xl" />
+            </div>
+            <button id="patChangePinBtn" type="button" onclick="submitChangePatientPin()" class="w-full py-3 rounded-2xl bg-teal-600 text-white text-sm font-extrabold shadow-sm active:scale-[0.98]">
+              Aggiorna PIN personale
+            </button>
+          </div>
+
+          <div class="pt-3 border-t border-slate-100">
+            <button type="button" onclick="patientManualLogout()" class="w-full py-2.5 rounded-2xl bg-slate-100 text-slate-600 text-xs font-bold">
+              Disconnetti questo telefono
+            </button>
+          </div>
+        </div>`);
+    }
+
+    function submitChangePatientPin() {
+      if (STATE.previewReturnToAdmin) { closeModal(); return showToast('Modalità prova: cambio PIN simulato'); }
+      const cur = (document.getElementById('patCurPin')?.value || '').replace(/\D/g, '');
+      const n1 = (document.getElementById('patNewPin1')?.value || '').replace(/\D/g, '');
+      const n2 = (document.getElementById('patNewPin2')?.value || '').replace(/\D/g, '');
+      if (cur.length !== 6) return showToast('Inserisci il PIN attuale (6 cifre)', true);
+      if (n1.length !== 6) return showToast('Il nuovo PIN deve avere 6 cifre', true);
+      if (n1 !== n2) return showToast('I due nuovi PIN non coincidono', true);
+      if (cur === n1) return showToast('Scegli un PIN diverso da quello attuale', true);
+
+      const btn = document.getElementById('patChangePinBtn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Salvataggio...'; }
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(data => {
+          setSyncing(-1);
+          STATE.patientData = data;
+          if (data.sessionToken) {
+            STATE.patientPin = data.sessionToken;
+            savePatientSession(STATE.patientToken, data.sessionToken);
+          }
+          closeModal();
+          render();
+          showToast('PIN personale salvato ✓');
+        })
+        .withFailureHandler(err => {
+          setSyncing(-1);
+          if (btn) { btn.disabled = false; btn.textContent = 'Aggiorna PIN personale'; }
+          showToast(err.message, true);
+        })
+        .apiChangePatientPin(STATE.patientToken, STATE.patientPin, cur, n1);
+    }
+
+    function patientManualLogout() {
+      if (STATE.previewReturnToAdmin) { closeModal(); return exitPatientPreview(); }
+      if (!confirm('Disconnettere questo telefono? Per rientrare dovrai inquadrare nuovamente il QR ricevuto in studio.')) return;
+      const oldTok = STATE.patientToken, oldSess = STATE.patientPin;
+      if (oldTok && String(oldSess || '').startsWith('pat_')) {
+        gasRun().withSuccessHandler(() => {}).withFailureHandler(() => {}).apiPatientLogout(oldTok, oldSess);
+      }
+      stopAllTimers(); stopSpeech(); releaseWakeLock();
+      clearPatientSession();
+      oneSignalLogout();
+      STATE.session = null;
+      STATE.patientPin = '';
+      STATE.patientData = null;
+      STATE.patientAccessError = { kind: 'expired', msg: 'Hai effettuato la disconnessione. Per rientrare, inquadra nuovamente il QR ricevuto in studio.' };
+      STATE.mode = 'patient_blocked';
+      closeModal();
+      render();
     }
 
     window.addEventListener('keydown', e => {
@@ -4968,7 +5435,7 @@
               <div class="text-[10px] font-bold uppercase tracking-widest text-teal-700">${esc(STATE.studioName)}</div>
               <h1 class="text-sm font-extrabold text-slate-900">Ciao, ${esc(firstName)}</h1>
             </div>
-            ${STATE.session ? `<button onclick="cancelSession()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">Esci</button>` : ''}
+            ${STATE.session ? `<button onclick="cancelSession()" class="px-3 py-1.5 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">Esci</button>` : `<button onclick="openPatientSecurityModal()" class="p-2 rounded-xl bg-white border border-slate-200/80 text-slate-500 active:scale-95" title="Sicurezza e PIN">${ICONS.key}</button>`}
           </header>`}
         <main class="p-4">${content}</main>`;
 
