@@ -1,4 +1,4 @@
-const CACHE_NAME = 'studio-rossetti-pwa-v5-3';
+const CACHE_NAME = 'studio-rossetti-pwa-v5-6';
 const MEDIAPIPE_CACHE = 'studio-rossetti-mediapipe-v1';
 const CORE_ASSETS = ['./', './index.html', './config.js', './manifest.json', './icons/icon-192.png', './icons/icon-512.png'];
 

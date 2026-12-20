@@ -119,6 +119,7 @@
     const STORAGE_LEGACY_ADMIN_KEY = 'studio_rossetti_admin_pin_v2';
     const STORAGE_ADMIN_SESSION_KEY = 'studio_rossetti_admin_sess_v52';
     const STORAGE_PAT_SESSION_KEY = 'studio_rossetti_pat_sess_v52';
+    const STORAGE_SHIFT_DRAFT_KEY = 'studio_rossetti_shift_draft_v54';
     const STORAGE_A2HS_KEY = 'studio_rossetti_a2hs_v3';
     const STORAGE_GAS_KEY = 'studio_rossetti_gas_url_v5';
     const STORAGE_OS_KEY = 'studio_rossetti_onesignal_id_v5';
@@ -166,6 +167,8 @@
       { n: 3, label: 'Funzione e ritorno allo sport' },
       { n: 4, label: 'Mantenimento e prevenzione' }
     ];
+
+    const DISTRETTI_LIB = ['Tutti', 'Colonna', 'Spalla', 'Ginocchio', 'Caviglia', 'Anca', 'Core', 'Generale'];
 
     const PRESET_BENCHMARKS = [
       { nome: 'Camminare', unita: 'min' },
@@ -224,7 +227,9 @@
       save: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><path stroke-linecap="round" stroke-linejoin="round" d="M17 21v-8H7v8M7 3v5h8"/></svg>',
       lock: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M7 11V7a5 5 0 0110 0v4"/></svg>',
       key: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 7a4 4 0 11-7.75 1.38L3 12.63V16h3v-2h2v-2h1.62A4 4 0 0115 7z"/></svg>',
-      ban: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M5.64 5.64l12.72 12.72"/></svg>'
+      ban: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path stroke-linecap="round" d="M5.64 5.64l12.72 12.72"/></svg>',
+      swap: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7 16V4m0 0L3 8m4-4l4 4M17 8v12m0 0l4-4m-4 4l-4-4"/></svg>',
+      shield: '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2l7 4v6c0 5-3.5 9.5-7 10-3.5-.5-7-5-7-10V6l7-4z"/><path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4"/></svg>'
     };
 
     const STATE = {
@@ -271,8 +276,21 @@
       ttsEnabled: true,
       vcSideBySide: false,
       vcSlowMo: false,
-      patientAccessError: null
+      patientAccessError: null,
+      exerciseLibrary: [],
+      dirtyFasi: {},
+      pendingLibraryAdds: [],
+      turnPickerSelected: [],
+      turnPickerQuery: '',
+      libPickerSelected: [],
+      libPickerQuery: '',
+      libPickerDistrict: 'Tutti',
+      libManageMode: false,
+      shiftCheckedEx: {},
+      shiftExStatus: {},
+      replaceTarget: null
     };
+    const BG_UPLOADS = {};
 
     let audioCtx = null;
     let wakeLock = null;
@@ -1738,11 +1756,15 @@
       }
     }
 
+    function isUploadingMediaUrl(url) { return String(url || '').startsWith('UPLOADING:'); }
+
     function getExerciseThumbInfo(ex) {
       const list = (ex.media && ex.media.length)
         ? ex.media
         : (ex.video_url ? [{ url: ex.video_url, type: ex.video_type }] : []);
       if (!list.length) return null;
+      const firstUploading = list.find(m => m && m.url && isUploadingMediaUrl(m.url));
+      if (firstUploading) return { kind: 'uploading', url: firstUploading.url };
       const firstImg = list.find(m => m && m.url && !isPendingVideo(m.url) && isImageType(m.type, m.url));
       if (firstImg) return { kind: 'image', url: firstImg.url };
       const first = list[0];
@@ -1753,6 +1775,11 @@
 
     function buildThumbTileHtml(slotId, ex, indexNum, isAdmin, pendingThumbsArr) {
       const info = getExerciseThumbInfo(ex);
+      if (info && info.kind === 'uploading') {
+        const cached = MEDIA_BLOB_CACHE[info.url];
+        const imgTag = (cached && cached.blobUrl) ? `<img src="${cached.blobUrl}" alt="" class="w-full h-full object-cover opacity-80" />` : '';
+        return `<div id="${slotId}" data-thumb-url="${esc(info.url)}" class="relative w-12 h-12 rounded-2xl overflow-hidden bg-slate-900 border border-teal-400/60 shrink-0">${imgTag}<div class="absolute inset-0 bg-black/25 flex items-center justify-center"><span class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span></div></div>`;
+      }
       if (info && info.kind === 'image') {
         const cached = MEDIA_BLOB_CACHE[info.url];
         if (cached && cached !== 'FALLBACK' && cached.blobUrl) {
@@ -2144,14 +2171,122 @@
       if (root) root.innerHTML = '';
     }
 
+    function getPendingBgUploadCount() {
+      return Object.keys(BG_UPLOADS).filter(k => BG_UPLOADS[k] && BG_UPLOADS[k].status === 'uploading').length;
+    }
+
+    function replacePlaceholderMediaUrl(placeholderUrl, finalUrl, finalType, localBlobUrl) {
+      if (localBlobUrl) {
+        MEDIA_BLOB_CACHE[finalUrl] = { blobUrl: localBlobUrl, mediaKind: 'image' };
+      }
+      // 1. Aggiorna editorMedia se ancora aperto
+      if (Array.isArray(STATE.editorMedia)) {
+        STATE.editorMedia.forEach(m => {
+          if (m && m.url === placeholderUrl) { m.url = finalUrl; m.type = finalType; }
+        });
+        const urlInp = document.getElementById('exVideoUrl');
+        if (urlInp && urlInp.value === placeholderUrl) urlInp.value = finalUrl;
+        if (document.getElementById('exMediaSeqBox')) renderEditorMediaList();
+      }
+      // 2. Aggiorna STATE.schedules (esercizi già aggiunti in bozza turno)
+      let touchedSchedule = false;
+      (STATE.schedules || []).forEach(ex => {
+        if (ex.video_url === placeholderUrl) {
+          ex.video_url = finalUrl; ex.video_type = finalType; touchedSchedule = true;
+        }
+        if (Array.isArray(ex.media)) {
+          ex.media.forEach(m => {
+            if (m && m.url === placeholderUrl) { m.url = finalUrl; m.type = finalType; touchedSchedule = true; }
+          });
+        }
+      });
+      // 3. Aggiorna pendingLibraryAdds & exerciseLibrary
+      (STATE.pendingLibraryAdds || []).forEach(it => {
+        if (it.video_url === placeholderUrl) { it.video_url = finalUrl; it.video_type = finalType; }
+        if (Array.isArray(it.media)) {
+          it.media.forEach(m => { if (m && m.url === placeholderUrl) { m.url = finalUrl; m.type = finalType; } });
+        }
+      });
+      (STATE.exerciseLibrary || []).forEach(it => {
+        if (it.video_url === placeholderUrl) { it.video_url = finalUrl; it.video_type = finalType; }
+        if (Array.isArray(it.media)) {
+          it.media.forEach(m => { if (m && m.url === placeholderUrl) { m.url = finalUrl; m.type = finalType; } });
+        }
+      });
+      if (touchedSchedule) persistShiftDraftLocal();
+    }
+
+    function enqueueBackgroundPhotoUpload(blob, fileName, isVertical, label) {
+      const uid = 'up_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const placeholderUrl = 'UPLOADING:' + uid;
+      const localUrl = URL.createObjectURL(blob);
+      MEDIA_BLOB_CACHE[placeholderUrl] = { blobUrl: localUrl, mediaKind: 'image' };
+      const initialType = isVertical ? 'drive_img_v' : 'drive_img';
+
+      STATE.editorMedia.push({ url: placeholderUrl, type: initialType, label: label || '' });
+      const urlInp = document.getElementById('exVideoUrl');
+      if (urlInp && STATE.editorMedia.length === 1) urlInp.value = placeholderUrl;
+
+      let resolveFn = null;
+      const prom = new Promise(res => { resolveFn = res; });
+      BG_UPLOADS[uid] = { status: 'uploading', placeholderUrl, localUrl, promise: prom };
+
+      const reader = new FileReader();
+      reader.onerror = () => {
+        BG_UPLOADS[uid].status = 'error';
+        if (resolveFn) resolveFn(false);
+        showToast('Errore lettura foto locale.', true);
+      };
+      reader.onload = () => {
+        const base64 = String(reader.result).split(',')[1];
+        setSyncing(1);
+        gasRun()
+          .withSuccessHandler(res => {
+            setSyncing(-1);
+            const finalType = res.videoType || initialType;
+            BG_UPLOADS[uid].status = 'done';
+            BG_UPLOADS[uid].finalUrl = res.previewUrl;
+            replacePlaceholderMediaUrl(placeholderUrl, res.previewUrl, finalType, localUrl);
+            if (resolveFn) resolveFn(true);
+            if (STATE.mode === 'admin' && STATE.activeTab === 'studio') render();
+          })
+          .withFailureHandler(err => {
+            setSyncing(-1);
+            BG_UPLOADS[uid].status = 'error';
+            if (resolveFn) resolveFn(false);
+            showToast('Upload foto fallito: ' + err.message, true);
+            if (STATE.mode === 'admin' && STATE.activeTab === 'studio') render();
+          })
+          .apiUploadMedia(STATE.adminPin, fileName, 'image/jpeg', base64, true, false, isVertical);
+      };
+      reader.readAsDataURL(blob);
+      return placeholderUrl;
+    }
+
+    async function handleFastPhotoNoFace(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      input.value = '';
+      if (STATE.editorMedia.some(m => !isImageType(m.type, m.url))) {
+        if (!confirm('Questo esercizio ha già un video. Sostituirlo con una foto?')) return;
+        STATE.editorMedia = [];
+      }
+      if (STATE.editorMedia.length >= 3) return showToast('Massimo 3 foto per esercizio.', true);
+      const suggestedLabel = STATE.editorMedia.length === 0 ? 'Partenza' : (STATE.editorMedia.length === 1 ? 'Arrivo' : 'Dettaglio');
+      const opt = await optimizeImageForUpload(file);
+      const fname = (file.name || 'foto').replace(/\.[^.]+$/, '') + '.jpg';
+      enqueueBackgroundPhotoUpload(opt.blob, fname, opt.isVertical, suggestedLabel);
+      renderEditorMediaList();
+      const st = document.getElementById('exUploadStatus');
+      if (st) st.textContent = `Foto ${STATE.editorMedia.length} aggiunta (upload in background ✓)`;
+    }
+
     function confirmPhotoEditorUpload() {
       if (!PHOTO_ED || PHOTO_ED.saving) return;
       const cv = document.getElementById('peCanvas');
       if (!cv) return;
       redrawPhotoEditorCanvas();
       PHOTO_ED.saving = true;
-      const btn = document.getElementById('peConfirmBtn');
-      if (btn) { btn.disabled = true; btn.textContent = 'Caricamento su Drive...'; }
 
       const fileName = PHOTO_ED.fileName;
       const isVertical = PHOTO_ED.isVertical;
@@ -2163,42 +2298,12 @@
           showToast('Errore esportazione foto.', true);
           return;
         }
-        const localUrl = URL.createObjectURL(blob);
-        const reader = new FileReader();
-        reader.onerror = () => {
-          if (PHOTO_ED) PHOTO_ED.saving = false;
-          showToast('Errore lettura foto.', true);
-        };
-        reader.onload = () => {
-          const base64 = String(reader.result).split(',')[1];
-          STATE.isUploadingMedia = true;
-          setExerciseSaveDisabled(true, 'Salvataggio foto...');
-          gasRun()
-            .withSuccessHandler(res => {
-              STATE.isUploadingMedia = false;
-              setExerciseSaveDisabled(false, 'Salva');
-              MEDIA_BLOB_CACHE[res.previewUrl] = { blobUrl: localUrl, mediaKind: 'image' };
-              STATE.editorMedia.push({ url: res.previewUrl, type: res.videoType || 'drive_img_v', label: label });
-              const urlInp = document.getElementById('exVideoUrl');
-              if (urlInp && STATE.editorMedia.length === 1) urlInp.value = res.previewUrl;
-              closePhotoEditor();
-              renderEditorMediaList();
-              const st = document.getElementById('exUploadStatus');
-              if (st) st.textContent = `Foto ${STATE.editorMedia.length} pronta subito (${Math.round(blob.size / 1024)} KB) ✓`;
-            })
-            .withFailureHandler(err => {
-              STATE.isUploadingMedia = false;
-              setExerciseSaveDisabled(false, 'Salva');
-              if (PHOTO_ED) {
-                PHOTO_ED.saving = false;
-                if (btn) { btn.disabled = false; btn.textContent = 'Usa foto ✓'; }
-              }
-              showToast('Errore upload foto: ' + err.message, true);
-            })
-            // pixelateFace = false -> salvataggio ISTANTANEO su Drive senza coda Mac!
-            .apiUploadMedia(STATE.adminPin, fileName, 'image/jpeg', base64, true, false, isVertical);
-        };
-        reader.readAsDataURL(blob);
+        // Chiusura ISTANTANEA dell'editor + upload su Drive in background!
+        closePhotoEditor();
+        enqueueBackgroundPhotoUpload(blob, fileName, isVertical, label);
+        renderEditorMediaList();
+        const st = document.getElementById('exUploadStatus');
+        if (st) st.textContent = `Foto ${STATE.editorMedia.length} pronta (upload Drive in background ✓)`;
       }, 'image/jpeg', 0.78);
     }
 
@@ -2222,10 +2327,17 @@
           ${list.map((m, idx) => {
             const isImg = isImageType(m.type, m.url);
             const pending = isPendingVideo(m.url);
+            const uploading = isUploadingMediaUrl(m.url);
             const slotId = 'edSeqSlot_' + idx;
-            const previewHtml = pending
-              ? `<div class="h-28 rounded-xl bg-amber-500/15 border border-amber-400/40 flex flex-col items-center justify-center p-2 text-center text-[10px] font-bold text-amber-200">In coda Mac<br/>(entro 3 min)</div>`
-              : buildVideoSlotHtml(slotId, m.url, isVerticalType(m.type, m.url), true, isImg);
+            let previewHtml = '';
+            if (uploading) {
+              const lc = MEDIA_BLOB_CACHE[m.url];
+              previewHtml = `<div class="relative h-28 rounded-xl overflow-hidden bg-slate-900 border border-teal-400/60 flex items-center justify-center">${lc && lc.blobUrl ? `<img src="${lc.blobUrl}" class="w-full h-full object-cover opacity-80" />` : ''}<div class="absolute bottom-1 left-1 right-1 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-teal-300 text-center">Upload...</div></div>`;
+            } else if (pending) {
+              previewHtml = `<div class="h-28 rounded-xl bg-amber-500/15 border border-amber-400/40 flex flex-col items-center justify-center p-2 text-center text-[10px] font-bold text-amber-200">In coda Mac<br/>(entro 3 min)</div>`;
+            } else {
+              previewHtml = buildVideoSlotHtml(slotId, m.url, isVerticalType(m.type, m.url), true, isImg);
+            }
             return `
               <div class="bg-slate-800/90 border border-slate-700 rounded-xl p-1.5 space-y-1.5">
                 <div class="relative">
@@ -2458,7 +2570,7 @@
             <div class="w-14 h-14 rounded-[18px] overflow-hidden shadow-md mb-5 border border-black/[0.06] bg-gradient-to-br from-[#0D9488] to-[#0F766E] text-white flex items-center justify-center font-extrabold text-lg">
               <img src="./icons/icon-192.png" alt="LR" class="w-full h-full object-cover" onerror="this.style.display='none'" />
             </div>
-            <div class="text-[11px] font-bold uppercase tracking-widest text-[#0D9488] mb-1">Studio 5.3</div>
+            <div class="text-[11px] font-bold uppercase tracking-widest text-[#0D9488] mb-1">Studio 5.6</div>
             <h1 class="text-2xl font-extrabold tracking-tight text-[#1C1C1E] mb-1">${esc(STATE.studioName)}</h1>
             <p class="text-xs text-[#8E8E93] mb-6 leading-relaxed">Pazienti, percorsi clinici, fasi progressive ed esercizi domiciliari.</p>
             <input id="adminPinInput" type="password" inputmode="numeric" maxlength="8" placeholder="PIN studio"
@@ -2538,12 +2650,126 @@
       STATE.logs = res.logs || [];
       STATE.benchmarkLogs = res.benchmarkLogs || [];
       STATE.phaseTemplates = res.phaseTemplates || [];
+      STATE.exerciseLibrary = res.exerciseLibrary || [];
+
+      restoreShiftDraftOverlay();
 
       const inStudio = STATE.patients.filter(p => p.stato === 'in_studio');
       if (!STATE.selectedPatientId || !STATE.patients.some(p => p.id === STATE.selectedPatientId)) {
         STATE.selectedPatientId = inStudio[0] ? inStudio[0].id : (STATE.patients.find(p => p.stato === 'attivo')?.id || STATE.patients[0]?.id || null);
       }
       if (STATE.selectedPatientId) ensureSelectionsForPatient(STATE.selectedPatientId);
+    }
+
+    function persistShiftDraftLocal() {
+      const dirtyIds = Object.keys(STATE.dirtyFasi || {}).filter(k => STATE.dirtyFasi[k]);
+      const checkedCount = Object.keys(STATE.shiftCheckedEx || {}).filter(k => STATE.shiftCheckedEx[k]).length;
+      const statusCount = Object.keys(STATE.shiftExStatus || {}).filter(k => STATE.shiftExStatus[k]).length;
+      if (!dirtyIds.length && !checkedCount && !statusCount && (!STATE.pendingLibraryAdds || !STATE.pendingLibraryAdds.length)) {
+        safeStorageRemove(STORAGE_SHIFT_DRAFT_KEY);
+        return;
+      }
+      const byFase = {};
+      dirtyIds.forEach(fid => {
+        byFase[fid] = getFaseExercises(fid).map(e => ({ ...e }));
+      });
+      safeStorageSet(STORAGE_SHIFT_DRAFT_KEY, JSON.stringify({
+        savedAt: Date.now(),
+        dirtyFasi: STATE.dirtyFasi,
+        byFase: byFase,
+        pendingLibraryAdds: STATE.pendingLibraryAdds || [],
+        shiftCheckedEx: STATE.shiftCheckedEx || {},
+        shiftExStatus: STATE.shiftExStatus || {}
+      }));
+    }
+
+    function clearShiftDraftForFasi(faseIds) {
+      (faseIds || []).forEach(fid => { delete STATE.dirtyFasi[fid]; });
+      persistShiftDraftLocal();
+    }
+
+    function clearShiftUiStateForPatients(patientIds) {
+      const pidSet = new Set((patientIds || []).map(String));
+      if (!pidSet.size) return;
+      const exIdsToClear = new Set(
+        (STATE.schedules || []).filter(e => pidSet.has(String(e.patient_id))).map(e => String(e.id))
+      );
+      exIdsToClear.forEach(eid => {
+        delete STATE.shiftCheckedEx[eid];
+        delete STATE.shiftExStatus[eid];
+      });
+      persistShiftDraftLocal();
+    }
+
+    function toggleShiftCheckedExercise(exId) {
+      if (!exId) return;
+      if (STATE.shiftCheckedEx[exId]) delete STATE.shiftCheckedEx[exId];
+      else STATE.shiftCheckedEx[exId] = true;
+      persistShiftDraftLocal();
+      render();
+    }
+
+    function getShiftProgressForPatient(patientId) {
+      const pList = getPatientPercorsi(patientId);
+      const actPrc = pList.find(r => r.stato === 'attivo') || pList[0];
+      if (!actPrc) return { done: 0, total: 0 };
+      const fList = getPercorsoFasi(actPrc.id);
+      const actFase = fList.find(f => f.stato === 'attiva') || fList[fList.length - 1];
+      if (!actFase) return { done: 0, total: 0 };
+      const actEx = getFaseExercises(actFase.id).filter(e => !e.completato);
+      const done = actEx.filter(e => STATE.shiftCheckedEx[e.id]).length;
+      return { done, total: actEx.length };
+    }
+
+    function restoreShiftDraftOverlay() {
+      const raw = safeStorageGet(STORAGE_SHIFT_DRAFT_KEY);
+      if (!raw) return;
+      try {
+        const draft = JSON.parse(raw);
+        if (!draft || !draft.savedAt || (Date.now() - draft.savedAt) > 12 * 3600 * 1000) {
+          safeStorageRemove(STORAGE_SHIFT_DRAFT_KEY);
+          return;
+        }
+        const df = draft.dirtyFasi || {};
+        const byFase = draft.byFase || {};
+        const validFasi = new Set((STATE.fasi || []).map(f => f.id));
+        Object.keys(df).forEach(fid => {
+          if (df[fid] && validFasi.has(fid) && Array.isArray(byFase[fid])) {
+            STATE.dirtyFasi[fid] = true;
+            STATE.schedules = STATE.schedules.filter(e => e.fase_id !== fid).concat(byFase[fid]);
+          }
+        });
+        if (Array.isArray(draft.pendingLibraryAdds) && draft.pendingLibraryAdds.length) {
+          STATE.pendingLibraryAdds = draft.pendingLibraryAdds;
+        }
+        if (draft.shiftCheckedEx && typeof draft.shiftCheckedEx === 'object') {
+          STATE.shiftCheckedEx = Object.assign({}, draft.shiftCheckedEx);
+        }
+        if (draft.shiftExStatus && typeof draft.shiftExStatus === 'object') {
+          STATE.shiftExStatus = Object.assign({}, draft.shiftExStatus);
+        }
+      } catch (e) {}
+    }
+
+    function isPatientInShiftMode(patientId) {
+      const p = STATE.patients.find(x => x.id === patientId);
+      return Boolean(p && p.stato === 'in_studio');
+    }
+
+    function getDirtyFasiForPatient(patientId) {
+      return Object.keys(STATE.dirtyFasi || {}).filter(fid => {
+        if (!STATE.dirtyFasi[fid]) return false;
+        const f = STATE.fasi.find(x => x.id === fid);
+        return f && f.patient_id === patientId;
+      });
+    }
+
+    function isPatientDirty(patientId) {
+      return getDirtyFasiForPatient(patientId).length > 0;
+    }
+
+    function getAllDirtyFaseIds() {
+      return Object.keys(STATE.dirtyFasi || {}).filter(fid => STATE.dirtyFasi[fid]);
     }
 
     /* ===========================
@@ -2696,7 +2922,7 @@
       document.getElementById('app').innerHTML = `
         <header class="sticky top-0 z-30 glass border-b border-black/[0.08] px-4 pt-safe pb-3 flex items-center justify-between">
           <div class="min-w-0">
-            <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Studio 5.3 · ${esc(formatTodayHeaderDate())}</div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-[#0D9488]">Studio 5.6 · ${esc(formatTodayHeaderDate())}</div>
             <h1 class="text-[17px] font-extrabold tracking-tight text-[#1C1C1E] truncate">${esc(STATE.studioName)}</h1>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -2734,21 +2960,54 @@
     function switchTab(tab) { STATE.activeTab = tab; render(); }
 
     /* ===========================
-       TAB 1: IN STUDIO (4 LIVELLI: PAZIENTE -> PERCORSO -> FASE -> ESERCIZI)
+       TAB 1: MODALITA SALA & TURNI FLESSIBILI (v5.4)
        =========================== */
 
     function renderStudioTab() {
       const inRoom = STATE.patients.filter(p => p.stato === 'in_studio');
       const selected = STATE.patients.find(p => p.id === STATE.selectedPatientId) || inRoom[0] || null;
+      const hasExplicitOutOfRoom = Boolean(selected && selected.stato !== 'in_studio');
+
+      // Nessun paziente in sala (e nessun paziente aperto manualmente dalla rubrica): vista "Apri turno"
+      if (inRoom.length === 0 && !hasExplicitOutOfRoom) {
+        const recentActive = STATE.patients.filter(p => p.stato === 'attivo').slice(0, 6);
+        return `
+          <div class="card rounded-[26px] p-6 text-center mt-2 mb-4">
+            <div class="w-14 h-14 mx-auto rounded-2xl bg-[#0D9488]/10 text-[#0D9488] flex items-center justify-center mb-3.5">${ICONS.room}</div>
+            <h2 class="text-xl font-extrabold tracking-tight text-[#1C1C1E] mb-1">Sala pronta</h2>
+            <p class="text-xs text-[#8E8E93] mb-5 leading-relaxed">Apri il prossimo turno selezionando 1, 2, 3 o più pazienti insieme. A fine seduta salvi e chiudi tutto con un solo tocco.</p>
+            <div class="space-y-2.5">
+              <button onclick="openStartTurnModal()" class="w-full py-3.5 rounded-2xl bg-[#0D9488] text-white text-[15px] font-bold shadow-sm active:scale-[0.98] transition flex items-center justify-center gap-2">
+                ${ICONS.plus}<span>Apri turno (seleziona pazienti)</span>
+              </button>
+              <button onclick="openLibraryPickerModal(null, true)" class="w-full py-2.5 rounded-xl bg-[#F2F2F7] text-[#3C3C43] text-xs font-bold active:bg-[#E5E5EA] flex items-center justify-center gap-1.5">
+                ${ICONS.book}<span>Gestisci Libreria Esercizi (${STATE.exerciseLibrary.length})</span>
+              </button>
+            </div>
+          </div>
+          ${recentActive.length > 0 ? `
+            <div class="px-1 mb-2 text-[11px] font-bold uppercase tracking-wider text-[#8E8E93]">Accesso rapido (1 tap in sala)</div>
+            <div class="card rounded-[22px] divide-y divide-black/[0.06] overflow-hidden">
+              ${recentActive.map(p => {
+                const pPrc = getPatientPercorsi(p.id);
+                const actPrc = pPrc.find(r => r.stato === 'attivo') || pPrc[0];
+                return `
+                  <button onclick="openSingleInRoomFast('${esc(p.id)}')" class="w-full p-3.5 flex items-center justify-between gap-3 text-left active:bg-[#F2F2F7] transition">
+                    <div class="flex items-center gap-3 min-w-0">
+                      <span class="w-9 h-9 rounded-full bg-[#1C1C1E] text-white text-xs font-extrabold flex items-center justify-center shrink-0">${esc(initials(p.nome))}</span>
+                      <div class="min-w-0">
+                        <div class="text-sm font-bold text-[#1C1C1E] truncate">${esc(p.nome)}</div>
+                        <div class="text-[11px] text-[#8E8E93] truncate">${actPrc ? esc(actPrc.titolo) : 'Nessun percorso'}</div>
+                      </div>
+                    </div>
+                    <span class="shrink-0 px-3 py-1.5 rounded-full bg-[#0D9488]/10 text-[#0D9488] text-[11px] font-bold">+ In sala</span>
+                  </button>`;
+              }).join('')}
+            </div>` : ''}`;
+      }
 
       if (!selected) {
-        return `
-          <div class="card rounded-3xl p-8 text-center mt-6">
-            <div class="w-14 h-14 mx-auto rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mb-3">${ICONS.room}</div>
-            <h2 class="text-base font-extrabold text-slate-900 mb-1">Nessun paziente creato</h2>
-            <p class="text-xs text-slate-500 mb-5">Crea il primo paziente con PIN 6 cifre (ggmmaa) e il suo percorso clinico.</p>
-            <button onclick="openPatientModal(null)" class="inline-flex items-center gap-1.5 px-5 py-3 rounded-2xl bg-slate-900 text-white text-sm font-bold shadow-sm">${ICONS.plus}<span>Nuovo paziente</span></button>
-          </div>`;
+        return `<div class="card rounded-3xl p-8 text-center mt-6"><p class="text-sm font-bold text-slate-800 mb-4">Nessun paziente creato</p><button onclick="openPatientModal(null)" class="px-5 py-3 rounded-2xl bg-[#0D9488] text-white text-sm font-bold">+ Nuovo paziente</button></div>`;
       }
 
       ensureSelectionsForPatient(selected.id);
@@ -2756,9 +3015,7 @@
       const barList = inRoom.some(p => p.id === selected.id) ? inRoom : [selected, ...inRoom];
       const pPercorsi = getPatientPercorsi(selected.id);
       const activePercorsi = pPercorsi.filter(r => r.stato === 'attivo');
-      const closedPercorsi = pPercorsi.filter(r => r.stato === 'concluso');
       const curPercorso = pPercorsi.find(r => r.id === STATE.selectedPercorsoId) || activePercorsi[0] || pPercorsi[0] || null;
-
       const curFasi = curPercorso ? getPercorsoFasi(curPercorso.id) : [];
       const curFase = curFasi.find(f => f.id === STATE.selectedFaseId) || curFasi.find(f => f.stato === 'attiva') || curFasi[curFasi.length - 1] || null;
 
@@ -2767,290 +3024,1277 @@
       const completedEx = faseExAll.filter(e => e.completato);
 
       const prcLogs = curPercorso ? STATE.logs.filter(l => l.percorso_id === curPercorso.id) : [];
-      const prcBmLogs = curPercorso ? STATE.benchmarkLogs.filter(b => b.percorso_id === curPercorso.id) : [];
-      const prcTrend = analyzeClinicalTrend(prcLogs, curPercorso ? curPercorso.benchmarks : [], prcBmLogs);
       const unseenChecks = curPercorso ? getUnseenVideoChecks(selected.id, curPercorso.id) : [];
       const latestNoteLog = prcLogs.find(l => l.note && l.note.trim());
-      const sm = statusMeta(selected.stato);
-      const bms = curPercorso ? (curPercorso.benchmarks || []) : [];
+
+      const dirtyPatientsInRoom = inRoom.filter(p => isPatientDirty(p.id));
+      const bgUpCount = getPendingBgUploadCount();
+      const selectedIsDirty = isPatientDirty(selected.id);
+      const extraBottomPad = inRoom.length > 0 ? 'pb-20' : '';
 
       return `
-        <!-- Barra rapida Pazienti in studio -->
-        <div class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2 mb-3">
-          ${barList.map(p => {
-            const t = computeTriage(p);
-            const isSel = p.id === selected.id;
-            return `
-              <button onclick="selectPatient('${esc(p.id)}')" class="shrink-0 flex items-center gap-2 px-3 py-2 rounded-2xl border transition active:scale-95 ${isSel ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-white text-slate-700 border-slate-200/80'}">
-                <span class="relative w-7 h-7 rounded-xl flex items-center justify-center text-[11px] font-extrabold ${isSel ? 'bg-teal-500 text-white' : 'bg-slate-100 text-slate-700'}">
-                  ${esc(initials(p.nome))}
-                  <span class="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full ring-2 ${isSel ? 'ring-slate-900' : 'ring-white'} ${t.dot}"></span>
-                </span>
-                <span class="text-xs font-bold max-w-[100px] truncate">${esc(p.nome)}</span>
-              </button>`;
-          }).join('')}
-          <button onclick="openBringToStudioModal()" class="shrink-0 flex items-center gap-1 px-3 py-2.5 rounded-2xl bg-white border border-dashed border-slate-300 text-xs font-bold text-slate-500 active:bg-slate-50">
-            ${ICONS.plus}<span>Chiama</span>
-          </button>
-        </div>
-
-        <!-- LIVELLO 1: Scheda compatta Paziente -->
-        <div class="card rounded-3xl p-4 mb-3.5">
-          <div class="flex items-start justify-between gap-2 mb-3">
-            <div class="min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <h2 class="text-lg font-extrabold text-slate-900 truncate">${esc(selected.nome)}</h2>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-bold border ${sm.cls}">${esc(sm.label)}</span>
-                ${selected.accesso_bloccato ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-red-50 text-red-700 border border-red-200">Accesso bloccato</span>` : ''}
-              </div>
-              <div class="text-xs text-slate-400 mt-0.5">
-                ${selected.pin_custom ? `<strong class="text-teal-700">PIN personalizzato</strong>` : `PIN <strong class="font-mono text-slate-600">${esc(selected.pin)}</strong>`}
-                ${selected.allow_patient_whatsapp ? ` &bull; WA paziente attivo` : ''}
-                ${pPercorsi.length > 0 ? ` &bull; ${activePercorsi.length} percors${activePercorsi.length === 1 ? 'o attivo' : 'i attivi'}${closedPercorsi.length ? `, ${closedPercorsi.length} arch.` : ''}` : ''}
-              </div>
-            </div>
-            ${selected.stato === 'in_studio'
-              ? `<button onclick="changePatientStatus('${esc(selected.id)}','attivo')" class="shrink-0 px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-[11px] font-bold active:scale-95">Fine ✓</button>`
-              : (selected.stato === 'non_attivo'
-                ? `<button onclick="openReactivatePatientModal('${esc(selected.id)}','in_studio')" class="shrink-0 px-3 py-1.5 rounded-xl bg-teal-600 text-white text-[11px] font-bold active:scale-95">Riattiva</button>`
-                : `<button onclick="changePatientStatus('${esc(selected.id)}','in_studio')" class="shrink-0 px-3 py-1.5 rounded-xl bg-teal-600 text-white text-[11px] font-bold active:scale-95">In sala</button>`)}
+        <div class="${extraBottomPad}">
+          <!-- 1. Barra rapida pazienti del turno (1, 2, 3, 4+) -->
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 mb-2">
+            ${barList.map(p => {
+              const t = computeTriage(p);
+              const isSel = p.id === selected.id;
+              const dirty = isPatientDirty(p.id);
+              const notInRoom = p.stato !== 'in_studio';
+              const prog = getShiftProgressForPatient(p.id);
+              return `
+                <button onclick="selectPatient('${esc(p.id)}')" class="shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition active:scale-95 ${isSel ? 'bg-[#1C1C1E] text-white border-[#1C1C1E] shadow-sm' : 'bg-white text-[#1C1C1E] border-black/[0.08]'}">
+                  <span class="relative w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-extrabold ${isSel ? 'bg-[#0D9488] text-white' : 'bg-[#F2F2F7] text-[#3C3C43]'}">
+                    ${esc(initials(p.nome))}
+                    <span class="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full ring-2 ${isSel ? 'ring-[#1C1C1E]' : 'ring-white'} ${t.dot}"></span>
+                  </span>
+                  <span class="text-xs font-bold max-w-[88px] truncate">${esc(p.nome.split(' ')[0])}</span>
+                  ${!notInRoom && prog.done > 0 ? `<span class="text-[10px] font-extrabold tabular-nums px-1.5 py-0.5 rounded-full ${isSel ? 'bg-[#34C759]/25 text-[#34C759]' : 'bg-emerald-50 text-[#248A3D]'}">${prog.done}/${prog.total}</span>` : ''}
+                  ${dirty ? `<span class="w-2 h-2 rounded-full bg-[#FF9500]" title="Modifiche in bozza"></span>` : ''}
+                  ${notInRoom ? `<span class="text-[9px] opacity-60">(fuori)</span>` : ''}
+                </button>`;
+            }).join('')}
+            <button onclick="openStartTurnModal()" class="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-full bg-white border border-dashed border-[#0D9488]/60 text-xs font-bold text-[#0D9488] active:scale-95">
+              ${ICONS.plus}<span>Turno</span>
+            </button>
           </div>
 
-          <div class="grid grid-cols-4 gap-2">
-            <button onclick="openQrModal('${esc(selected.id)}')" class="flex flex-col items-center gap-1 py-2.5 rounded-2xl bg-teal-50 text-teal-800 text-[11px] font-bold active:scale-95">${ICONS.qr}<span>Consegna</span></button>
-            <button onclick="openProgressModal('${esc(selected.id)}', '${esc(curPercorso ? curPercorso.id : '')}')" class="flex flex-col items-center gap-1 py-2.5 rounded-2xl bg-slate-50 text-slate-700 text-[11px] font-bold active:scale-95">${ICONS.chart}<span>Progressi</span></button>
-            <button onclick="openPatientPreview('${esc(selected.id)}', '${esc(curPercorso ? curPercorso.id : '')}')" class="flex flex-col items-center gap-1 py-2.5 rounded-2xl bg-slate-50 text-slate-700 text-[11px] font-bold active:scale-95">${ICONS.eye}<span>Prova</span></button>
-            <button onclick="openPatientModal('${esc(selected.id)}')" class="flex flex-col items-center gap-1 py-2.5 rounded-2xl bg-slate-50 text-slate-700 text-[11px] font-bold active:scale-95">${ICONS.edit}<span>Dati</span></button>
-          </div>
-        </div>
-
-        <!-- LIVELLO 2: Percorso clinico (Motivo presa in carico) -->
-        ${!curPercorso ? `
-          <div class="card rounded-3xl p-6 text-center mb-4">
-            <div class="w-12 h-12 mx-auto rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center mb-2.5">${ICONS.folder}</div>
-            <h3 class="text-sm font-extrabold text-slate-900 mb-1">Nessun percorso clinico aperto</h3>
-            <p class="text-xs text-slate-500 mb-4">Apri un percorso (es. Lombalgia, LCA dx) per organizzare le fasi e gli esercizi.</p>
-            <button onclick="openPercorsoModal('${esc(selected.id)}', null)" class="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-teal-600 text-white text-xs font-extrabold">${ICONS.plus}<span>Apri primo percorso</span></button>
-          </div>` : `
-
-          <!-- Switcher Percorsi (mostrato se >1 percorso, o barra compatta se 1 solo) -->
-          <div class="card rounded-3xl p-4 mb-4">
-            ${pPercorsi.length > 1 ? `
-              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-2.5 mb-3 border-b border-slate-100">
-                ${pPercorsi.map(r => {
-                  const isSel = r.id === curPercorso.id;
-                  const isClosed = r.stato === 'concluso';
-                  return `
-                    <button onclick="selectPercorso('${esc(r.id)}')" class="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition ${isSel ? 'bg-slate-900 text-white border-slate-900' : (isClosed ? 'bg-slate-50 text-slate-400 border-slate-200' : 'bg-white text-slate-700 border-slate-200')}">
-                      <span class="w-2 h-2 rounded-full ${isClosed ? 'bg-slate-300' : 'bg-emerald-400'}"></span>
-                      <span class="max-w-[140px] truncate">${esc(r.titolo)}</span>
-                    </button>`;
-                }).join('')}
-                <button onclick="openPercorsoModal('${esc(selected.id)}', null)" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-teal-50 text-teal-700 text-xs font-extrabold border border-teal-200/80">${ICONS.plus}<span>Nuovo</span></button>
-              </div>` : ''}
-
-            <div class="flex items-start justify-between gap-2 mb-2.5">
-              <div class="min-w-0">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-[10px] font-extrabold uppercase tracking-wider text-teal-700">Percorso</span>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${curPercorso.stato === 'attivo' ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}">${curPercorso.stato === 'attivo' ? 'Attivo' : 'Concluso'}</span>
+          <!-- 2. Intestazione paziente compatta su 1 fascia (zero scroll per arrivare agli esercizi!) -->
+          <div class="card rounded-[20px] px-3.5 py-3 mb-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  <h2 class="text-[16px] font-extrabold tracking-tight text-[#1C1C1E] truncate">${esc(selected.nome)}</h2>
+                  ${selected.accesso_bloccato ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 text-[9px] font-extrabold">Bloccato</span>` : ''}
+                  ${selectedIsDirty ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[9px] font-extrabold">Bozza</span>` : ''}
                 </div>
-                <h3 class="text-base font-extrabold text-slate-900 leading-snug mt-0.5">${esc(curPercorso.titolo)}</h3>
-                ${curPercorso.obiettivo_clinico ? `<p class="text-xs text-slate-500 mt-0.5">Obiettivo: ${esc(curPercorso.obiettivo_clinico)}</p>` : ''}
+                ${curPercorso && curFase ? `
+                  <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                    <button type="button" onclick="openPatientFolderModal('${esc(selected.id)}','${esc(curPercorso.id)}')" class="text-[11px] font-bold text-[#0D9488] truncate max-w-[145px]">${esc(curPercorso.titolo)}</button>
+                    <span class="text-[#C7C7CC]">·</span>
+                    <button type="button" onclick="openPhaseQuickModal('${esc(curPercorso.id)}','${esc(curFase.id)}')" class="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-[#F2F2F7] text-[#1C1C1E] text-[11px] font-bold active:bg-[#E5E5EA]">
+                      <span>Fase ${curFase.numero}</span>
+                      <span class="text-[9px] text-[#8E8E93]">▾</span>
+                    </button>
+                    <span class="text-[10px] font-semibold text-[#8E8E93]">${esc(getFreqMeta(curFase.frequenza).short)}</span>
+                  </div>` : `
+                  <button type="button" onclick="openPercorsoModal('${esc(selected.id)}', null)" class="text-[11px] font-bold text-[#0D9488] mt-0.5">+ Apri primo percorso ›</button>`}
               </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button onclick="openPercorsoModal('${esc(selected.id)}', '${esc(curPercorso.id)}')" class="p-2 rounded-xl bg-slate-100 text-slate-600 active:scale-95" title="Modifica percorso">${ICONS.edit}</button>
-                ${pPercorsi.length === 1 ? `<button onclick="openPercorsoModal('${esc(selected.id)}', null)" class="px-2.5 py-2 rounded-xl bg-teal-50 text-teal-700 text-[11px] font-extrabold active:scale-95">+ Percorso</button>` : ''}
-              </div>
-            </div>
 
-            ${curPercorso.stato === 'concluso' ? `
-              <div class="p-3 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-between gap-2 mb-3">
-                <span class="text-xs text-slate-600">Percorso concluso il ${formatDateShort(curPercorso.closed_at)}</span>
-                <button onclick="togglePercorsoStatus('${esc(curPercorso.id)}','attivo')" class="shrink-0 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-bold">Riattiva</button>
-              </div>` : ''}
-
-            <!-- LIVELLO 3: Stepper Fasi (Pacchetti progressivi) -->
-            <div class="pt-3 border-t border-slate-100">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Fasi del percorso (${curFasi.length})</span>
-                ${curFase ? `<button onclick="openEditPhaseModal('${esc(curFase.id)}')" class="text-[11px] font-bold text-teal-700">Modifica Fase ${curFase.numero} ›</button>` : ''}
-              </div>
-              <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                ${curFasi.map(f => {
-                  const isSel = curFase && f.id === curFase.id;
-                  const isAct = f.stato === 'attiva';
-                  const exCount = getFaseExercises(f.id).filter(e => !e.completato).length;
-                  return `
-                    <button onclick="selectFase('${esc(f.id)}')" class="shrink-0 px-3 py-2 rounded-2xl border text-left transition active:scale-95 ${isSel ? 'bg-teal-600 text-white border-teal-600 shadow-sm' : (isAct ? 'bg-teal-50 text-teal-900 border-teal-200' : 'bg-slate-50 text-slate-500 border-slate-200')}">
-                      <div class="flex items-center gap-1 text-[11px] font-extrabold leading-none">
-                        <span>Fase ${f.numero}</span>
-                        ${isAct ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span>' : '<span>✓</span>'}
-                      </div>
-                      <div class="text-[10px] mt-1 max-w-[115px] truncate ${isSel ? 'text-teal-100' : 'text-slate-400'}">${esc(f.titolo)} (${exCount})</div>
-                    </button>`;
-                }).join('')}
-                <button onclick="openCreateNextPhaseModal('${esc(curPercorso.id)}')" class="shrink-0 px-3 py-2.5 rounded-2xl border border-dashed border-teal-300 bg-teal-50/50 text-teal-700 text-xs font-extrabold active:scale-95">
-                  + Fase ${curFasi.length + 1}
-                </button>
-              </div>
-            </div>
-
-            ${curFase && curFase.stato === 'completata' ? `
-              <div class="mt-3 p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
-                <div class="text-[11px] text-amber-950">
-                  <strong>Fase ${curFase.numero} completata</strong>${curFase.closed_at ? ` (${formatDateShort(curFase.closed_at)})` : ''}.
-                  ${curFase.note_chiusura ? `<div class="opacity-80 mt-0.5">"${esc(curFase.note_chiusura)}"</div>` : ''}
-                </div>
-                <button onclick="activatePhase('${esc(curFase.id)}')" class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-900 text-white text-[11px] font-bold">Rendi attiva</button>
-              </div>` : ''}
-
-            ${curFase && curFase.stato === 'attiva' ? `
-              <div class="mt-3 pt-3 border-t border-slate-100">
-                <div class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 mb-1.5">Cadenza Fase ${curFase.numero}</div>
-                <div class="grid grid-cols-2 gap-1.5">
-                  ${FREQUENCIES.map(f => `
-                    <button onclick="updatePhaseFrequency('${esc(curFase.id)}', '${f.id}')"
-                      class="px-2.5 py-2 rounded-xl text-[11px] font-bold border text-left transition active:scale-[0.98] ${curFase.frequenza === f.id ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200/80'}">
-                      ${esc(f.label)}
-                    </button>`).join('')}
-                </div>
-              </div>` : ''}
-
-            <!-- Avvisi clinici del percorso -->
-            ${unseenChecks.length > 0 ? `
-              <div class="mt-3 p-3 rounded-2xl bg-violet-50 border border-violet-200 flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="text-xs font-extrabold text-violet-900">Video-check ricevuto</div>
-                  <div class="text-[11px] text-violet-700 truncate">${esc(unseenChecks[0].titolo)}${isPendingVideo(unseenChecks[0].videocheck_url) ? ' (in coda Mac)' : ''}</div>
-                </div>
-                <button onclick="openReviewVideoCheckModal('${esc(unseenChecks[0].id)}')" class="shrink-0 px-3 py-1.5 rounded-xl bg-violet-600 text-white text-xs font-bold">Guarda</button>
-              </div>` : ''}
-
-            ${latestNoteLog ? `
-              <div class="mt-3 p-3 rounded-2xl bg-amber-50 border border-amber-200/80">
-                <div class="flex items-center justify-between text-[10px] font-extrabold uppercase text-amber-800 mb-0.5">
-                  <span class="inline-flex items-center gap-1">${ICONS.note}<span>Ultima nota paziente</span></span>
-                  <span>${formatDateShort(latestNoteLog.date_iso)}</span>
-                </div>
-                <p class="text-xs text-amber-950">"${esc(latestNoteLog.note)}"</p>
-              </div>` : ''}
-
-            <!-- Dettagli clinici del percorso (Trend, Benchmark, WhatsApp, Chiudi Percorso) -->
-            <details class="mt-3 pt-2 border-t border-slate-100">
-              <summary class="flex items-center justify-between cursor-pointer text-xs font-bold text-slate-500 py-1">
-                <span>Trend, benchmark (${bms.length}/2) e opzioni</span>
-                <span class="text-[11px] text-teal-700">${esc(prcTrend.title)} ›</span>
-              </summary>
-              <div class="mt-3 space-y-3">
-                <div class="p-3 rounded-2xl border ${prcTrend.cardCls}">
-                  <div class="text-xs font-extrabold">${esc(prcTrend.title)}</div>
-                  <p class="text-[11px] opacity-85 mt-0.5">${esc(prcTrend.subtitle)}</p>
-                  <div class="mt-2.5 pt-2 border-t border-black/10 space-y-1.5">
-                    <div class="flex items-center justify-between">
-                      <span class="text-[10px] font-extrabold uppercase opacity-75">Benchmark di questo percorso</span>
-                      <button onclick="openBenchmarkConfigModal('${esc(curPercorso.id)}')" class="text-[11px] font-bold underline">Configura</button>
-                    </div>
-                    ${bms.length === 0 ? `<button onclick="openBenchmarkConfigModal('${esc(curPercorso.id)}')" class="w-full py-2 rounded-xl bg-white/75 text-[11px] font-bold text-slate-700">+ Aggiungi attività reale (es. Camminare)</button>` : bms.map(bm => {
-                      const lastBm = prcBmLogs.find(x => x.benchmark_id === bm.id);
-                      return `
-                        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/80 text-slate-900">
-                          <div class="min-w-0">
-                            <div class="text-xs font-bold truncate">${esc(bm.nome)}</div>
-                            <div class="text-[10px] text-slate-500">${lastBm ? `${esc(formatBmVal(lastBm.valore, bm.unita))} · Sintomi ${lastBm.sintomi}/10` : 'Nessuna misura'}</div>
-                          </div>
-                          <button onclick="openLogBenchmarkModal('${esc(selected.id)}','${esc(curPercorso.id)}','${esc(bm.id)}',true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-teal-600 text-white text-[10px] font-bold">+ Misura</button>
-                        </div>`;
-                    }).join('')}
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-2 gap-2">
-                  <button onclick="openClinicalReportView('${esc(selected.id)}','${esc(curPercorso.id)}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs font-bold active:scale-95">
-                    ${ICONS.printer}<span>Report PDF</span>
-                  </button>
-                  ${curPercorso.stato === 'attivo' ? `
-                    <button onclick="togglePercorsoStatus('${esc(curPercorso.id)}','concluso')" class="py-2.5 px-3 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold">Concludi percorso</button>` : `
-                    <button onclick="togglePercorsoStatus('${esc(curPercorso.id)}','attivo')" class="py-2.5 px-3 rounded-xl bg-teal-50 text-teal-800 text-xs font-bold">Riattiva percorso</button>`}
-                </div>
-              </div>
-            </details>
-          </div>
-
-          <!-- LIVELLO 4: Esercizi della Fase selezionata -->
-          ${curFase ? `
-            <div class="flex items-center justify-between gap-2 mb-2 px-0.5">
-              <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-400 truncate">Fase ${curFase.numero} (${activeEx.length} · ~${estimateRoutineMinutes(activeEx)} min)</h3>
               <div class="flex items-center gap-1.5 shrink-0">
-                <button onclick="openPhaseTemplatesModal('${esc(curFase.id)}')" class="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-[11px] font-bold active:scale-95" title="Applica pacchetto template">
-                  ${ICONS.layers}<span>Template</span>
-                </button>
-                ${activeEx.length > 0 ? `<button onclick="openSavePhaseTemplateModal('${esc(curFase.id)}')" class="p-2 rounded-xl bg-white border border-slate-200 text-teal-700 active:scale-95" title="Salva questa fase come template">${ICONS.save}</button>` : ''}
-                <button onclick="openExerciseModal('${esc(curFase.id)}', null)" class="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-gradient-to-r from-teal-600 to-emerald-600 text-white text-xs font-extrabold shadow-md shadow-teal-600/20 active:scale-95">
-                  ${ICONS.plus}<span>Esercizio</span>
+                <button type="button" onclick="openQrModal('${esc(selected.id)}')" class="w-9 h-9 rounded-full bg-[#0D9488]/10 text-[#0D9488] flex items-center justify-center active:scale-95" title="Consegna QR">${ICONS.qr}</button>
+                <button type="button" onclick="openPatientFolderModal('${esc(selected.id)}','${esc(curPercorso ? curPercorso.id : '')}')" class="inline-flex items-center gap-1 px-3 h-9 rounded-full bg-[#F2F2F7] text-[#1C1C1E] text-xs font-bold active:scale-95" title="Cartella clinica">
+                  ${ICONS.folder}<span>Cartella</span>
                 </button>
               </div>
             </div>
 
-            ${activeEx.length === 0 ? `
-              <div class="card rounded-3xl p-7 text-center border-dashed border-2 border-slate-200 mb-4">
-                <p class="text-sm font-extrabold text-slate-800 mb-1">Fase ${curFase.numero} pronta</p>
-                <p class="text-xs text-slate-400 mb-4">Scatta foto istantanee con pixelatura automatica oppure carica un pacchetto completo da Template.</p>
-                <div class="flex flex-col sm:flex-row gap-2 justify-center">
-                  <button onclick="openExerciseModal('${esc(curFase.id)}', null)" class="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-slate-900 text-white text-xs font-bold">${ICONS.plus}<span>Nuovo esercizio</span></button>
-                  <button onclick="openPhaseTemplatesModal('${esc(curFase.id)}')" class="inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-2xl bg-teal-50 text-teal-800 border border-teal-200 text-xs font-extrabold">${ICONS.layers}<span>Applica template di fase</span></button>
+            ${selected.stato !== 'in_studio' ? `
+              <div class="mt-2.5 pt-2.5 border-t border-black/[0.06] flex items-center justify-between gap-2">
+                <span class="text-[11px] text-[#8E8E93]">Questo paziente non è nel turno in sala.</span>
+                <button type="button" onclick="${selected.stato === 'non_attivo' ? `openReactivatePatientModal('${esc(selected.id)}','in_studio')` : `openSingleInRoomFast('${esc(selected.id)}')`}" class="px-3 py-1 rounded-full bg-[#0D9488] text-white text-[11px] font-bold">Metti in sala</button>
+              </div>` : ''}
+
+            ${unseenChecks.length > 0 ? `
+              <div class="mt-2.5 px-3 py-2 rounded-xl bg-violet-50 border border-violet-200/80 flex items-center justify-between gap-2">
+                <span class="text-[11px] font-bold text-violet-900 truncate">Video-check: ${esc(unseenChecks[0].titolo)}</span>
+                <button type="button" onclick="openReviewVideoCheckModal('${esc(unseenChecks[0].id)}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-violet-600 text-white text-[10px] font-bold">Guarda</button>
+              </div>` : ''}
+
+            ${latestNoteLog && unseenChecks.length === 0 ? `
+              <div class="mt-2.5 px-3 py-2 rounded-xl bg-amber-50/90 border border-amber-200/70 text-[11px] text-amber-950 truncate">
+                <strong class="font-bold">Nota (${formatDateShort(latestNoteLog.date_iso)}):</strong> "${esc(latestNoteLog.note)}"
+              </div>` : ''}
+          </div>
+
+          <!-- 3. Doppia corsia rapida: Libreria multi-selezione + Scatto rapido -->
+          ${curFase ? `
+            ${curFase.stato === 'completata' ? `
+              <div class="mb-3 p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+                <span class="text-xs font-bold text-amber-950">Stai visualizzando Fase ${curFase.numero} (completata)</span>
+                <button type="button" onclick="activatePhase('${esc(curFase.id)}')" class="shrink-0 px-3 py-1 rounded-xl bg-amber-900 text-white text-[11px] font-bold">Rendi attiva</button>
+              </div>` : ''}
+
+            <div class="grid grid-cols-2 gap-2 mb-3">
+              <button type="button" onclick="openLibraryPickerModal('${esc(curFase.id)}', false)"
+                class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#0D9488] text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition">
+                ${ICONS.book}<span>+ Libreria</span>
+              </button>
+              <button type="button" onclick="openQuickCaptureModal('${esc(curFase.id)}')"
+                class="flex items-center justify-center gap-1.5 py-3 px-3 rounded-2xl bg-[#1C1C1E] text-white text-xs font-extrabold shadow-sm active:scale-[0.98] transition">
+                ${ICONS.camera}<span>Scatta nuovo</span>
+              </button>
+            </div>
+
+            <!-- Header lista esercizi -->
+            ${(() => {
+              const doneTodayCount = activeEx.filter(e => STATE.shiftCheckedEx[e.id]).length;
+              return `
+              <div class="flex items-center justify-between px-1 mb-2 gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-[#8E8E93] truncate">Scheda casa (${activeEx.length} · ~${estimateRoutineMinutes(activeEx)}m)</span>
+                  ${selected.stato === 'in_studio' && activeEx.length > 0 ? `<span class="shrink-0 px-2 py-0.5 rounded-full text-[10px] font-extrabold tabular-nums ${doneTodayCount === activeEx.length ? 'bg-[#34C759] text-white' : 'bg-[#34C759]/12 text-[#248A3D]'}">✓ ${doneTodayCount}/${activeEx.length} oggi</span>` : ''}
                 </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button type="button" onclick="openPhaseTemplatesModal('${esc(curFase.id)}')" class="text-[11px] font-bold text-[#007AFF]">Template</button>
+                  <button type="button" onclick="openExerciseModal('${esc(curFase.id)}', null)" class="text-[11px] font-bold text-[#0D9488]">+ Completo</button>
+                </div>
+              </div>`;
+            })()}
+
+            <!-- 4. Lista Esercizi Attivi (spunta Fatto oggi separata da Sostituisci / Ritocca) -->
+            ${activeEx.length === 0 ? `
+              <div class="card rounded-[22px] p-6 text-center border-dashed border-2 border-black/[0.08] mb-4">
+                <p class="text-sm font-bold text-[#1C1C1E] mb-1">Nessun esercizio in Fase ${curFase.numero}</p>
+                <p class="text-xs text-[#8E8E93]">Usa <strong>+ Libreria</strong> per aggiungere più esercizi in 1 tap oppure <strong>Scatta nuovo</strong> per fotografarne uno al volo.</p>
               </div>` : `
-              <div class="space-y-2.5 mb-5">
+              <div class="space-y-2 mb-4">
                 ${activeEx.map((ex, idx) => {
                   const mediaTag = buildThumbTileHtml('stuThumb_' + ex.id, ex, idx + 1, true, window._pendingAdminThumbs);
+                  const isDoneToday = Boolean(STATE.shiftCheckedEx[ex.id]);
+                  const exBadge = STATE.shiftExStatus[ex.id] || '';
                   return `
-                  <div class="card rounded-2xl p-3.5">
-                    <div class="flex items-start gap-3">
-                      ${mediaTag}
-                      <div class="flex-1 min-w-0" onclick="openExerciseModal('${esc(curFase.id)}', '${esc(ex.id)}')" style="cursor:pointer">
-                        <div class="font-bold text-sm text-slate-900 leading-snug truncate">${esc(ex.titolo)}</div>
-                        <div class="text-xs text-slate-500 truncate mt-0.5">${esc(ex.criterio_stop || (ex.modalita === 'tempo' ? `${ex.serie} serie x ${ex.durata_sec}s` : 'A tolleranza'))}</div>
-                        <div class="flex items-center gap-1.5 flex-wrap mt-1.5">
-                          <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-600">${modeLabel(ex.modalita)}</span>
-                          ${ex.bilaterale ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700">Dx/Sx</span>` : ''}
-                          ${(ex.media && ex.media.length > 1) ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-50 text-sky-700">${ex.media.length} foto</span>` : ''}
-                          ${ex.richiedi_videocheck ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-violet-50 text-violet-700">Check richiesto</span>` : ''}
-                          ${ex.videocheck_url && !ex.videocheck_visto ? `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-violet-600 text-white">Nuovo check!</span>` : ''}
-                          ${ex.videocheck_url && ex.videocheck_visto ? `<button type="button" onclick="event.stopPropagation(); openReviewVideoCheckModal('${esc(ex.id)}')" class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-violet-700 underline">Rivedi check</button>` : ''}
+                    <div class="card rounded-[20px] p-3 transition ${isDoneToday ? 'bg-[#34C759]/[0.05] border-[#34C759]/30' : ''}">
+                      <div class="flex items-center gap-2.5">
+                        ${selected.stato === 'in_studio' ? `
+                          <button type="button" onclick="toggleShiftCheckedExercise('${esc(ex.id)}')" title="${isDoneToday ? 'Fatto oggi in sala (tocca per togliere)' : 'Segna fatto oggi in sala'}"
+                            class="w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition active:scale-90 ${isDoneToday ? 'bg-[#34C759] border-[#34C759] text-white shadow-sm' : 'border-[#C7C7CC] bg-white text-transparent'}">
+                            ${ICONS.check}
+                          </button>` : ''}
+                        ${mediaTag}
+                        <div class="flex-1 min-w-0" onclick="openQuickTuneModal('${esc(curFase.id)}', '${esc(ex.id)}')" style="cursor:pointer">
+                          <div class="flex items-center gap-1.5">
+                            <span class="font-bold text-[14px] leading-snug truncate ${isDoneToday ? 'text-[#248A3D]' : 'text-[#1C1C1E]'}">${esc(ex.titolo)}</span>
+                            ${exBadge === 'new' ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-[#0D9488] text-white text-[9px] font-extrabold uppercase tracking-wide">Nuovo</span>` : (exBadge === 'updated' ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-[#007AFF]/15 text-[#007AFF] text-[9px] font-extrabold uppercase tracking-wide">Aggiornato</span>` : '')}
+                          </div>
+                          <div class="text-[11px] text-[#8E8E93] truncate mt-0.5">${esc(ex.criterio_stop || (ex.modalita === 'tempo' ? `${ex.serie}×${ex.durata_sec}s` : 'A tolleranza'))}</div>
+                          ${ex.cue ? `<div class="text-[10px] text-[#0D9488] truncate mt-0.5">Cue: ${esc(ex.cue)}</div>` : ''}
+                          <div class="flex items-center gap-1 flex-wrap mt-1.5">
+                            <button type="button" onclick="event.stopPropagation(); openQuickTuneModal('${esc(curFase.id)}','${esc(ex.id)}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F2F2F7] text-[#3C3C43] active:scale-95">
+                              ${ex.modalita === 'tempo' ? `${ex.serie}×${ex.durata_sec}s` : modeLabel(ex.modalita)} · Ritocca
+                            </button>
+                            <button type="button" onclick="event.stopPropagation(); quickToggleExerciseFlag('${esc(curFase.id)}','${esc(ex.id)}','richiedi_videocheck')" class="px-2 py-0.5 rounded-full text-[10px] font-bold transition active:scale-95 ${ex.richiedi_videocheck ? 'bg-violet-600 text-white' : 'bg-violet-50 text-violet-700'}">
+                              ${ex.richiedi_videocheck ? 'VC ✓' : '+ VC'}
+                            </button>
+                            ${ex.bilaterale ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#007AFF]/10 text-[#007AFF]">Dx/Sx</span>` : ''}
+                            ${(ex.media && ex.media.length > 1) ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700">${ex.media.length} foto</span>` : ''}
+                            ${ex.videocheck_url && !ex.videocheck_visto ? `<button type="button" onclick="event.stopPropagation(); openReviewVideoCheckModal('${esc(ex.id)}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-600 text-white">Guarda VC</button>` : ''}
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          ${activeEx.length > 1 ? `
+                            <div class="flex flex-col">
+                              <button type="button" onclick="moveExercise('${esc(curFase.id)}', '${esc(ex.id)}', -1)" ${idx === 0 ? 'disabled' : ''} class="p-0.5 text-[#8E8E93] disabled:opacity-20">${ICONS.up}</button>
+                              <button type="button" onclick="moveExercise('${esc(curFase.id)}', '${esc(ex.id)}', 1)" ${idx === activeEx.length - 1 ? 'disabled' : ''} class="p-0.5 text-[#8E8E93] disabled:opacity-20">${ICONS.down}</button>
+                            </div>` : ''}
+                          <button type="button" onclick="openReplaceExerciseModal('${esc(curFase.id)}', '${esc(ex.id)}')" title="Sostituisci esercizio" class="w-8 h-8 rounded-full bg-[#007AFF]/10 text-[#007AFF] flex items-center justify-center active:scale-95">${ICONS.swap}</button>
                         </div>
                       </div>
-                      <div class="flex items-center gap-1 shrink-0">
-                        ${activeEx.length > 1 ? `
-                          <div class="flex flex-col">
-                            <button onclick="moveExercise('${esc(curFase.id)}', '${esc(ex.id)}', -1)" ${idx === 0 ? 'disabled' : ''} class="p-1 text-slate-400 disabled:opacity-20">${ICONS.up}</button>
-                            <button onclick="moveExercise('${esc(curFase.id)}', '${esc(ex.id)}', 1)" ${idx === activeEx.length - 1 ? 'disabled' : ''} class="p-1 text-slate-400 disabled:opacity-20">${ICONS.down}</button>
-                          </div>` : ''}
-                        <button onclick="toggleExerciseCompleted('${esc(curFase.id)}', '${esc(ex.id)}', true)" title="Segna come superato" class="p-2 rounded-xl bg-emerald-50 text-emerald-700 active:scale-95">${ICONS.check}</button>
-                        <button onclick="openExerciseModal('${esc(curFase.id)}', '${esc(ex.id)}')" title="Modifica" class="p-2 rounded-xl bg-slate-100 text-slate-600 active:scale-95">${ICONS.edit}</button>
-                      </div>
-                    </div>
-                  </div>`;
+                    </div>`;
                 }).join('')}
               </div>`}
 
             ${completedEx.length > 0 ? `
-              <details class="card rounded-3xl p-4">
-                <summary class="flex items-center justify-between cursor-pointer text-xs font-extrabold text-emerald-800">
-                  <span class="inline-flex items-center gap-1.5">${ICONS.trophy}<span>Esercizi superati in Fase ${curFase.numero} (${completedEx.length})</span></span>
-                  <span class="text-slate-400 font-semibold">Vedi</span>
+              <details class="card rounded-[20px] p-3.5 mb-3">
+                <summary class="flex items-center justify-between cursor-pointer text-xs font-bold text-[#248A3D]">
+                  <span class="inline-flex items-center gap-1.5">${ICONS.trophy}<span>Superati in Fase ${curFase.numero} (${completedEx.length})</span></span>
+                  <span class="text-[#8E8E93]">Vedi</span>
                 </summary>
-                <div class="mt-3 space-y-2">
+                <div class="mt-2.5 space-y-1.5">
                   ${completedEx.map(ex => `
-                    <div class="p-3 rounded-2xl bg-emerald-50/60 border border-emerald-100 flex items-center justify-between gap-2">
-                      <div class="min-w-0">
-                        <div class="text-xs font-bold text-slate-800 line-through decoration-emerald-500 truncate">${esc(ex.titolo)}</div>
-                        <div class="text-[10px] text-slate-500">Superato ${ex.completed_at ? formatDateShort(ex.completed_at) : ''}</div>
-                      </div>
-                      <button onclick="toggleExerciseCompleted('${esc(curFase.id)}', '${esc(ex.id)}', false)" class="shrink-0 px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-600">Ripristina</button>
+                    <div class="p-2.5 rounded-xl bg-emerald-50/70 flex items-center justify-between gap-2">
+                      <span class="text-xs font-semibold text-[#1C1C1E] line-through decoration-emerald-500 truncate">${esc(ex.titolo)}</span>
+                      <button type="button" onclick="toggleExerciseCompleted('${esc(curFase.id)}', '${esc(ex.id)}', false)" class="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-black/[0.08] text-[10px] font-bold text-[#3C3C43]">Ripristina</button>
                     </div>`).join('')}
                 </div>
-              </details>` : ''}` : ''}`}`;
+              </details>` : ''}` : ''}
+        </div>
+
+        <!-- 5. Barra galleggiante "Salva e chiudi turno" (sempre pronta sopra la tab bar quando c'è almeno 1 paziente in sala) -->
+        ${inRoom.length > 0 ? `
+          <div class="fixed left-0 right-0 z-20 px-4 pointer-events-none" style="bottom: calc(4.2rem + env(safe-area-inset-bottom, 0px));">
+            <div class="max-w-lg mx-auto pointer-events-auto">
+              <div class="rounded-2xl bg-[#1C1C1E]/95 backdrop-blur-md text-white px-3.5 py-2.5 shadow-xl border border-white/10 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="text-[11px] font-extrabold text-white truncate">
+                    Turno: ${inRoom.length} pazient${inRoom.length === 1 ? 'e' : 'i'}${dirtyPatientsInRoom.length > 0 ? ` · ${dirtyPatientsInRoom.length} modificat${dirtyPatientsInRoom.length === 1 ? 'o' : 'i'}` : ''}
+                  </div>
+                  <div class="text-[10px] text-slate-300 truncate">
+                    ${bgUpCount > 0 ? `Upload foto in corso (${bgUpCount})...` : (dirtyPatientsInRoom.length > 0 ? 'Bozza salvata sul telefono' : 'Pronto a chiudere la seduta')}
+                  </div>
+                </div>
+                <button type="button" onclick="openCloseTurnModal()" class="shrink-0 px-3.5 py-2 rounded-xl bg-[#0D9488] text-white text-xs font-extrabold shadow-sm active:scale-95">
+                  Chiudi turno ✓
+                </button>
+              </div>
+            </div>
+          </div>` : ''}`;
+    }
+
+    /* ===========================
+       FLUSSI RAPIDI MODALITA SALA: APRI TURNO, CARTELLA, LIBRERIA, SCATTO RAPIDO, CHIUDI TURNO
+       =========================== */
+
+    function openSingleInRoomFast(patientId) {
+      const p = STATE.patients.find(x => x.id === patientId);
+      if (p) { p.stato = 'in_studio'; p.attivo_in_studio = true; }
+      STATE.selectedPatientId = patientId;
+      STATE.selectedPercorsoId = null;
+      STATE.selectedFaseId = null;
+      ensureSelectionsForPatient(patientId);
+      STATE.activeTab = 'studio';
+      render();
+      showToast(`${p ? p.nome : 'Paziente'} in sala`);
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(() => { setSyncing(-1); })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiOpenTurnPatients(STATE.adminPin, [patientId]);
+    }
+
+    function openStartTurnModal(resetSelection) {
+      if (resetSelection !== false) {
+        STATE.turnPickerSelected = [];
+        STATE.turnPickerQuery = '';
+      }
+      renderStartTurnSheet();
+    }
+
+    function renderStartTurnSheet() {
+      const q = (STATE.turnPickerQuery || '').trim().toLowerCase();
+      const candidates = STATE.patients.filter(p =>
+        p.stato !== 'in_studio' &&
+        (!q || p.nome.toLowerCase().includes(q) || getPatientPercorsi(p.id).some(r => r.titolo.toLowerCase().includes(q)))
+      );
+      // Attivi prima, Archiviati dopo
+      candidates.sort((a, b) => (a.stato === 'non_attivo' ? 1 : 0) - (b.stato === 'non_attivo' ? 1 : 0) || a.nome.localeCompare(b.nome));
+      const selSet = new Set(STATE.turnPickerSelected || []);
+      const inRoomCount = STATE.patients.filter(p => p.stato === 'in_studio').length;
+
+      openSheet(inRoomCount > 0 ? 'Aggiungi al turno' : 'Apri nuovo turno', `
+        <div class="space-y-3">
+          <div class="flex gap-2">
+            <div class="relative flex-1">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#8E8E93]">${ICONS.search}</span>
+              <input id="turnPickerSearch" value="${esc(STATE.turnPickerQuery || '')}" oninput="STATE.turnPickerQuery=this.value; renderStartTurnSheet();"
+                placeholder="Cerca paziente..." class="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#F2F2F7] text-xs font-medium focus:bg-white focus:ring-2 focus:ring-[#0D9488]" />
+            </div>
+            <button type="button" onclick="closeModal(); openPatientModal(null);" class="shrink-0 px-3 py-2 rounded-xl bg-[#0D9488]/10 text-[#0D9488] text-xs font-bold">+ Nuovo</button>
+          </div>
+          <p class="text-[11px] text-[#8E8E93]">Seleziona 1, 2, 3 o più pazienti per questo turno.</p>
+          ${candidates.length === 0 ? `<p class="text-xs text-[#8E8E93] text-center py-6">Nessun altro paziente trovato.</p>` : `
+            <div class="space-y-1.5">
+              ${candidates.map(p => {
+                const checked = selSet.has(p.id);
+                const pPrc = getPatientPercorsi(p.id);
+                const actPrc = pPrc.find(r => r.stato === 'attivo') || pPrc[0];
+                return `
+                  <button type="button" onclick="toggleTurnPickerPatient('${esc(p.id)}')"
+                    class="w-full flex items-center justify-between gap-3 p-3 rounded-2xl border transition text-left ${checked ? 'bg-[#0D9488]/10 border-[#0D9488]' : 'bg-white border-black/[0.08]'}">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                      <span class="w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${checked ? 'bg-[#0D9488] border-[#0D9488] text-white' : 'border-[#C7C7CC] bg-white'}">
+                        ${checked ? ICONS.check : ''}
+                      </span>
+                      <div class="min-w-0">
+                        <div class="text-sm font-bold text-[#1C1C1E] truncate">${esc(p.nome)}${p.stato === 'non_attivo' ? ' <span class="text-[10px] font-semibold text-[#8E8E93]">(Arch.)</span>' : ''}</div>
+                        <div class="text-[11px] text-[#8E8E93] truncate">${actPrc ? esc(actPrc.titolo) : 'Nessun percorso'}</div>
+                      </div>
+                    </div>
+                  </button>`;
+              }).join('')}
+            </div>`}
+        </div>`,
+        `<div class="flex gap-2">
+          <button type="button" onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-black/[0.08] text-sm font-bold text-[#3C3C43]">Annulla</button>
+          <button type="button" onclick="confirmOpenTurnPatients()" ${selSet.size === 0 ? 'disabled' : ''} class="flex-1 py-3 rounded-2xl bg-[#0D9488] text-white text-sm font-extrabold disabled:opacity-40">
+            Metti in sala (${selSet.size})
+          </button>
+        </div>`);
+
+      const inp = document.getElementById('turnPickerSearch');
+      if (inp && STATE.turnPickerQuery) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    }
+
+    function toggleTurnPickerPatient(patientId) {
+      const arr = STATE.turnPickerSelected || [];
+      const i = arr.indexOf(patientId);
+      if (i >= 0) arr.splice(i, 1);
+      else arr.push(patientId);
+      STATE.turnPickerSelected = arr;
+      renderStartTurnSheet();
+    }
+
+    function confirmOpenTurnPatients() {
+      const ids = (STATE.turnPickerSelected || []).slice();
+      if (!ids.length) return;
+      ids.forEach(id => {
+        const p = STATE.patients.find(x => x.id === id);
+        if (p) { p.stato = 'in_studio'; p.attivo_in_studio = true; }
+      });
+      STATE.selectedPatientId = ids[0];
+      STATE.selectedPercorsoId = null;
+      STATE.selectedFaseId = null;
+      ensureSelectionsForPatient(ids[0]);
+      STATE.activeTab = 'studio';
+      closeModal();
+      render();
+      showToast(ids.length === 1 ? 'Paziente in sala ✓' : `${ids.length} pazienti in sala ✓`);
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(() => { setSyncing(-1); })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiOpenTurnPatients(STATE.adminPin, ids);
+    }
+
+    function openPatientFolderModal(patientId, percorsoId) {
+      const p = STATE.patients.find(x => x.id === patientId);
+      if (!p) return;
+      const pPercorsi = getPatientPercorsi(patientId);
+      const curPrc = pPercorsi.find(r => r.id === percorsoId) || pPercorsi.find(r => r.stato === 'attivo') || pPercorsi[0] || null;
+      const prcLogs = curPrc ? STATE.logs.filter(l => l.percorso_id === curPrc.id) : [];
+      const prcBmLogs = curPrc ? STATE.benchmarkLogs.filter(b => b.percorso_id === curPrc.id) : [];
+      const prcTrend = analyzeClinicalTrend(prcLogs, curPrc ? curPrc.benchmarks : [], prcBmLogs);
+      const bms = curPrc ? (curPrc.benchmarks || []) : [];
+
+      openSheet(`Cartella · ${p.nome}`, `
+        <div class="space-y-4">
+          <div class="grid grid-cols-4 gap-2">
+            <button type="button" onclick="closeModal(); openProgressModal('${esc(p.id)}','${esc(curPrc ? curPrc.id : '')}');" class="flex flex-col items-center gap-1 py-2.5 rounded-2xl bg-[#F2F2F7] text-[#1C1C1E] text-[11px] font-bold active:scale-95">${ICONS.chart}<span>Grafico</span></button>
+            <button type="button" onclick="closeModal(); openClinicalReportView('${esc(p.id)}','${esc(curPrc ? curPrc.id : '')}');" class="flex flex-col items-center gap-1 py-2.5 rounded-2xl bg-[#F2F2F7] text-[#1C1C1E] text-[11px] font-bold active:scale-95">${ICONS.printer}<span>PDF</span></button>
+            <button type="button" onclick="closeModal(); openPatientPreview('${esc(p.id)}','${esc(curPrc ? curPrc.id : '')}');" class="flex flex-col items-center gap-1 py-2.5 rounded-2xl bg-[#F2F2F7] text-[#1C1C1E] text-[11px] font-bold active:scale-95">${ICONS.eye}<span>Prova</span></button>
+            <button type="button" onclick="closeModal(); openPatientModal('${esc(p.id)}');" class="flex flex-col items-center gap-1 py-2.5 rounded-2xl bg-[#F2F2F7] text-[#1C1C1E] text-[11px] font-bold active:scale-95">${ICONS.edit}<span>Dati</span></button>
+          </div>
+
+          <!-- Percorsi -->
+          <div class="p-3.5 rounded-2xl bg-[#F9F9FB] border border-black/[0.06] space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-extrabold uppercase tracking-wider text-[#8E8E93]">Percorsi (${pPercorsi.length})</span>
+              <button type="button" onclick="closeModal(); openPercorsoModal('${esc(p.id)}', null);" class="text-xs font-bold text-[#0D9488]">+ Nuovo percorso</button>
+            </div>
+            <div class="space-y-1.5">
+              ${pPercorsi.map(r => `
+                <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl border ${curPrc && r.id === curPrc.id ? 'bg-white border-[#0D9488]' : 'bg-white/60 border-black/[0.06]'}">
+                  <button type="button" onclick="selectPercorso('${esc(r.id)}'); closeModal();" class="text-left min-w-0 flex-1">
+                    <div class="text-xs font-bold text-[#1C1C1E] truncate">${esc(r.titolo)}</div>
+                    <div class="text-[10px] text-[#8E8E93]">${r.stato === 'attivo' ? 'Attivo' : 'Concluso'}${r.obiettivo_clinico ? ' · ' + esc(r.obiettivo_clinico) : ''}</div>
+                  </button>
+                  <button type="button" onclick="closeModal(); openPercorsoModal('${esc(p.id)}','${esc(r.id)}');" class="p-1.5 rounded-lg bg-[#F2F2F7] text-[#3C3C43] shrink-0">${ICONS.edit}</button>
+                </div>`).join('')}
+            </div>
+          </div>
+
+          ${curPrc ? `
+            <div class="p-3.5 rounded-2xl border ${prcTrend.cardCls}">
+              <div class="text-xs font-extrabold">${esc(prcTrend.title)}</div>
+              <p class="text-[11px] opacity-85 mt-0.5">${esc(prcTrend.subtitle)}</p>
+              <div class="mt-2.5 pt-2 border-t border-black/10 space-y-1.5">
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-extrabold uppercase opacity-75">Benchmark (${bms.length}/2)</span>
+                  <button type="button" onclick="closeModal(); openBenchmarkConfigModal('${esc(curPrc.id)}');" class="text-[11px] font-bold underline">Configura</button>
+                </div>
+                ${bms.length === 0 ? `<button type="button" onclick="closeModal(); openBenchmarkConfigModal('${esc(curPrc.id)}');" class="w-full py-2 rounded-xl bg-white/80 text-[11px] font-bold text-slate-700">+ Aggiungi attività reale</button>` : bms.map(bm => {
+                  const lastBm = prcBmLogs.find(x => x.benchmark_id === bm.id);
+                  return `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/85 text-slate-900">
+                      <div class="min-w-0">
+                        <div class="text-xs font-bold truncate">${esc(bm.nome)}</div>
+                        <div class="text-[10px] text-slate-500">${lastBm ? `${esc(formatBmVal(lastBm.valore, bm.unita))} · Sintomi ${lastBm.sintomi}/10` : 'Nessuna misura'}</div>
+                      </div>
+                      <button type="button" onclick="closeModal(); openLogBenchmarkModal('${esc(p.id)}','${esc(curPrc.id)}','${esc(bm.id)}',true);" class="shrink-0 px-2.5 py-1 rounded-lg bg-[#0D9488] text-white text-[10px] font-bold">+ Misura</button>
+                    </div>`;
+                }).join('')}
+              </div>
+            </div>` : ''}
+
+          ${p.stato === 'in_studio' ? `
+            <button type="button" onclick="closeModal(); syncAndCloseSinglePatient('${esc(p.id)}', true);" class="w-full py-3 rounded-2xl bg-[#1C1C1E] text-white text-xs font-extrabold active:scale-[0.98]">
+              Salva e chiudi solo ${esc(p.nome.split(' ')[0])} (esce prima)
+            </button>` : ''}
+        </div>`);
+    }
+
+    function openPhaseQuickModal(percorsoId, faseId) {
+      const prc = STATE.percorsi.find(r => r.id === percorsoId);
+      if (!prc) return;
+      const fasi = getPercorsoFasi(percorsoId);
+      const curF = fasi.find(f => f.id === faseId) || fasi.find(f => f.stato === 'attiva') || fasi[fasi.length - 1];
+      if (!curF) return;
+
+      openSheet(`Fasi · ${prc.titolo}`, `
+        <div class="space-y-4">
+          <div class="space-y-1.5">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#8E8E93]">Seleziona fase</div>
+            ${fasi.map(f => {
+              const isSel = f.id === curF.id;
+              const isAct = f.stato === 'attiva';
+              const cnt = getFaseExercises(f.id).filter(e => !e.completato).length;
+              return `
+                <div class="flex items-center justify-between gap-2 p-3 rounded-2xl border ${isSel ? 'bg-[#0D9488]/10 border-[#0D9488]' : 'bg-white border-black/[0.08]'}">
+                  <button type="button" onclick="selectFase('${esc(f.id)}'); closeModal();" class="text-left min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-sm font-extrabold text-[#1C1C1E]">Fase ${f.numero} · ${esc(f.titolo)}</span>
+                      ${isAct ? '<span class="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-extrabold">Attiva</span>' : '<span class="text-[10px] text-[#8E8E93]">✓</span>'}
+                    </div>
+                    <div class="text-[11px] text-[#8E8E93]">${cnt} esercizi · ${esc(getFreqMeta(f.frequenza).label)}</div>
+                  </button>
+                  <button type="button" onclick="closeModal(); openEditPhaseModal('${esc(f.id)}');" class="p-2 rounded-xl bg-[#F2F2F7] text-[#3C3C43] shrink-0">${ICONS.edit}</button>
+                </div>`;
+            }).join('')}
+          </div>
+
+          ${curF.stato === 'attiva' ? `
+            <div>
+              <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#8E8E93] mb-1.5">Cadenza Fase ${curF.numero}</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${FREQUENCIES.map(fr => `
+                  <button type="button" onclick="updatePhaseFrequency('${esc(curF.id)}','${fr.id}'); closeModal();"
+                    class="px-3 py-2 rounded-xl text-xs font-bold border text-left ${curF.frequenza === fr.id ? 'bg-[#1C1C1E] text-white border-[#1C1C1E]' : 'bg-[#F2F2F7] text-[#3C3C43] border-transparent'}">
+                    ${esc(fr.label)}
+                  </button>`).join('')}
+              </div>
+            </div>` : ''}
+
+          <div class="grid grid-cols-2 gap-2 pt-2 border-t border-black/[0.06]">
+            <button type="button" onclick="closeModal(); openPhaseTemplatesModal('${esc(curF.id)}');" class="py-2.5 px-3 rounded-xl bg-[#F2F2F7] text-[#1C1C1E] text-xs font-bold">Applica Template</button>
+            <button type="button" onclick="closeModal(); openSavePhaseTemplateModal('${esc(curF.id)}');" class="py-2.5 px-3 rounded-xl bg-[#F2F2F7] text-[#0D9488] text-xs font-bold">Salva come Template</button>
+          </div>
+
+          <button type="button" onclick="closeModal(); openCreateNextPhaseModal('${esc(prc.id)}');" class="w-full py-3.5 rounded-2xl bg-[#0D9488] text-white text-sm font-extrabold shadow-sm active:scale-[0.98]">
+            + Passa a Fase ${fasi.length + 1} (con o senza Template)
+          </button>
+        </div>`);
+    }
+
+    /* ===========================
+       LIBRERIA ESERCIZI MULTI-SELEZIONE (CARRELLO)
+       =========================== */
+
+    function openLibraryPickerModal(faseId, manageOnly, replaceExId) {
+      STATE.libPickerSelected = [];
+      STATE.libPickerQuery = '';
+      STATE.libPickerDistrict = 'Tutti';
+      STATE.libManageMode = Boolean(manageOnly);
+      STATE._libTargetFaseId = faseId || null;
+      STATE.replaceTarget = (faseId && replaceExId) ? { faseId: faseId, exId: replaceExId } : null;
+      renderLibraryPickerSheet();
+    }
+
+    function renderLibraryPickerSheet() {
+      const faseId = STATE._libTargetFaseId;
+      const repTarget = STATE.replaceTarget && STATE.replaceTarget.faseId === faseId ? STATE.replaceTarget : null;
+      const repOldEx = repTarget ? STATE.schedules.find(e => e.id === repTarget.exId) : null;
+      const manage = !repTarget && (STATE.libManageMode || !faseId);
+      const q = (STATE.libPickerQuery || '').trim().toLowerCase();
+      const dist = STATE.libPickerDistrict || 'Tutti';
+      const existingTitles = new Set(faseId ? getFaseExercises(faseId).filter(e => !e.completato).map(e => String(e.titolo || '').trim().toLowerCase()) : []);
+      const selSet = new Set(STATE.libPickerSelected || []);
+
+      const items = (STATE.exerciseLibrary || []).filter(it => {
+        const matchD = dist === 'Tutti' || String(it.distretto || 'Generale').toLowerCase() === dist.toLowerCase();
+        const matchQ = !q || it.titolo.toLowerCase().includes(q) || String(it.distretto || '').toLowerCase().includes(q) || String(it.cue || '').toLowerCase().includes(q);
+        return matchD && matchQ;
+      });
+
+      window._pendingLibThumbs = [];
+
+      const sheetTitle = repOldEx ? `Sostituisci: ${repOldEx.titolo}` : (manage ? 'Libreria Esercizi Studio' : 'Aggiungi dalla Libreria');
+      openSheet(sheetTitle, `
+        ${repOldEx ? `<div class="mb-3 px-3 py-2 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-[11px] font-bold">Tocca un esercizio per sostituirlo subito nella stessa posizione (il vecchio andrà nei Superati).</div>` : ''}
+        <div class="space-y-3">
+          <div class="flex gap-2">
+            <div class="relative flex-1">
+              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-[#8E8E93]">${ICONS.search}</span>
+              <input id="libSearchInp" value="${esc(STATE.libPickerQuery || '')}" oninput="STATE.libPickerQuery=this.value; renderLibraryPickerSheet();"
+                placeholder="Cerca esercizio..." class="w-full pl-9 pr-3 py-2.5 rounded-xl bg-[#F2F2F7] text-xs font-medium focus:bg-white focus:ring-2 focus:ring-[#0D9488]" />
+            </div>
+            ${faseId ? `<button type="button" onclick="STATE.libManageMode=!STATE.libManageMode; renderLibraryPickerSheet();" class="shrink-0 px-3 py-2 rounded-xl text-xs font-bold ${manage ? 'bg-[#1C1C1E] text-white' : 'bg-[#F2F2F7] text-[#3C3C43]'}">${manage ? 'Fatto' : 'Gestisci'}</button>` : ''}
+            ${manage ? `<button type="button" onclick="openLibraryItemEditorModal(null)" class="shrink-0 px-3 py-2 rounded-xl bg-[#0D9488] text-white text-xs font-bold">+ Nuovo</button>` : ''}
+          </div>
+
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+            ${DISTRETTI_LIB.map(d => `
+              <button type="button" onclick="STATE.libPickerDistrict='${esc(d)}'; renderLibraryPickerSheet();"
+                class="shrink-0 px-3 py-1.5 rounded-full text-[11px] font-bold transition ${dist === d ? 'bg-[#1C1C1E] text-white' : 'bg-[#F2F2F7] text-[#636366]'}">${esc(d)}</button>`).join('')}
+          </div>
+
+          ${items.length === 0 ? `<div class="py-8 text-center text-xs text-[#8E8E93]">Nessun esercizio in questa categoria.<br/>Usa <strong>Scatta nuovo</strong> con "Salva anche in Libreria" per popolarla al volo.</div>` : `
+            <div class="space-y-2">
+              ${items.map((it, idx) => {
+                const isSel = selSet.has(it.id);
+                const already = existingTitles.has(String(it.titolo || '').trim().toLowerCase());
+                const thumb = buildThumbTileHtml('libTh_' + it.id, it, idx + 1, true, window._pendingLibThumbs);
+                if (manage) {
+                  return `
+                    <div class="p-2.5 rounded-2xl bg-white border border-black/[0.08] flex items-center gap-2.5">
+                      ${thumb}
+                      <div class="min-w-0 flex-1">
+                        <div class="text-xs font-bold text-[#1C1C1E] truncate">${esc(it.titolo)}</div>
+                        <div class="text-[10px] text-[#8E8E93] truncate">${esc(it.distretto)} · ${esc(it.criterio_stop || modeLabel(it.modalita))}</div>
+                      </div>
+                      <button type="button" onclick="openLibraryItemEditorModal('${esc(it.id)}')" class="p-2 rounded-xl bg-[#F2F2F7] text-[#3C3C43] shrink-0">${ICONS.edit}</button>
+                      <button type="button" onclick="deleteLibraryItem('${esc(it.id)}')" class="p-2 rounded-xl bg-red-50 text-red-600 shrink-0">${ICONS.trash}</button>
+                    </div>`;
+                }
+                if (repTarget) {
+                  return `
+                    <button type="button" onclick="applyReplaceFromLibrary('${esc(it.id)}')"
+                      class="w-full p-2.5 rounded-2xl border border-black/[0.08] bg-white active:bg-[#007AFF]/10 flex items-center gap-2.5 text-left transition">
+                      ${thumb}
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
+                          <span class="text-xs font-bold text-[#1C1C1E] truncate">${esc(it.titolo)}</span>
+                          ${already ? '<span class="shrink-0 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[9px] font-bold">Già in scheda</span>' : ''}
+                        </div>
+                        <div class="text-[10px] text-[#8E8E93] truncate">${esc(it.distretto)} · ${esc(it.criterio_stop || modeLabel(it.modalita))}</div>
+                      </div>
+                      <span class="shrink-0 px-2.5 py-1.5 rounded-xl bg-[#007AFF] text-white text-[11px] font-bold">Usa ⇄</span>
+                    </button>`;
+                }
+                return `
+                  <button type="button" onclick="toggleLibPickerItem('${esc(it.id)}')"
+                    class="w-full p-2.5 rounded-2xl border flex items-center gap-2.5 text-left transition ${isSel ? 'bg-[#0D9488]/10 border-[#0D9488]' : 'bg-white border-black/[0.08]'}">
+                    ${thumb}
+                    <div class="min-w-0 flex-1">
+                      <div class="flex items-center gap-1.5">
+                        <span class="text-xs font-bold text-[#1C1C1E] truncate">${esc(it.titolo)}</span>
+                        ${already ? '<span class="shrink-0 px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 text-[9px] font-bold">Già presente</span>' : ''}
+                      </div>
+                      <div class="text-[10px] text-[#8E8E93] truncate">${esc(it.distretto)} · ${esc(it.criterio_stop || modeLabel(it.modalita))}</div>
+                    </div>
+                    <span class="w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 ${isSel ? 'bg-[#0D9488] border-[#0D9488] text-white' : 'border-[#C7C7CC] bg-white'}">
+                      ${isSel ? ICONS.check : ''}
+                    </span>
+                  </button>`;
+              }).join('')}
+            </div>`}
+        </div>`,
+        (manage || repTarget) ? `<button type="button" onclick="STATE.replaceTarget=null; closeModal();" class="w-full py-3 rounded-2xl bg-[#F2F2F7] text-[#1C1C1E] text-sm font-bold">Chiudi</button>` : `
+        <div class="flex gap-2">
+          <button type="button" onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-black/[0.08] text-sm font-bold text-[#3C3C43]">Annulla</button>
+          <button type="button" onclick="confirmAddSelectedFromLibrary()" ${selSet.size === 0 ? 'disabled' : ''} class="flex-1 py-3 rounded-2xl bg-[#0D9488] text-white text-sm font-extrabold disabled:opacity-40">
+            Aggiungi (${selSet.size}) ✓
+          </button>
+        </div>`);
+
+      const inp = document.getElementById('libSearchInp');
+      if (inp && STATE.libPickerQuery) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      if (window._pendingLibThumbs && window._pendingLibThumbs.length) {
+        const tl = window._pendingLibThumbs;
+        window._pendingLibThumbs = [];
+        hydratePendingThumbSlots(tl);
+      }
+    }
+
+    function toggleLibPickerItem(itemId) {
+      const arr = STATE.libPickerSelected || [];
+      const i = arr.indexOf(itemId);
+      if (i >= 0) arr.splice(i, 1);
+      else arr.push(itemId);
+      STATE.libPickerSelected = arr;
+      renderLibraryPickerSheet();
+    }
+
+    function confirmAddSelectedFromLibrary() {
+      const faseId = STATE._libTargetFaseId;
+      const faseObj = STATE.fasi.find(f => f.id === faseId);
+      if (!faseObj) return;
+      const picked = (STATE.libPickerSelected || [])
+        .map(id => STATE.exerciseLibrary.find(x => x.id === id))
+        .filter(Boolean);
+      if (!picked.length) return;
+
+      const current = getFaseExercises(faseId).map(e => ({ ...e }));
+      picked.forEach(lib => {
+        const newId = 'tmp_' + Math.random().toString(36).slice(2, 8);
+        current.push(cleanExercisePayload({
+          id: newId,
+          titolo: lib.titolo,
+          distretto: lib.distretto || 'Generale',
+          modalita: lib.modalita || 'tolleranza',
+          criterio_stop: lib.criterio_stop || '',
+          durata_sec: lib.durata_sec || 0,
+          serie: lib.serie || 1,
+          recupero_sec: lib.recupero_sec || 30,
+          bilaterale: Boolean(lib.bilaterale),
+          cue: lib.cue || '',
+          video_url: lib.video_url || '',
+          video_type: lib.video_type || 'none',
+          media: (lib.media || []).map(m => ({ url: m.url, type: m.type, label: m.label || '' })),
+          completato: false
+        }, faseObj, current.length + 1));
+        STATE.shiftExStatus[newId] = 'new';
+      });
+
+      closeModal();
+      stageOrSaveFaseExercises(faseId, current, picked.length === 1 ? 'Esercizio aggiunto ✓' : `${picked.length} esercizi aggiunti ✓`);
+    }
+
+    function replaceExerciseInPlace(faseId, oldExId, newExRaw, toastMsg) {
+      const faseObj = STATE.fasi.find(f => f.id === faseId);
+      if (!faseObj) return;
+      const all = getFaseExercises(faseId).map(e => ({ ...e }));
+      const active = all.filter(e => !e.completato);
+      const done = all.filter(e => e.completato);
+      const idx = active.findIndex(e => e.id === oldExId);
+      const newEx = cleanExercisePayload(Object.assign({}, newExRaw, { completato: false }), faseObj, (idx >= 0 ? idx : active.length) + 1);
+      STATE.shiftExStatus[newEx.id] = 'new';
+
+      if (idx >= 0) {
+        const oldEx = active[idx];
+        oldEx.completato = true;
+        oldEx.completed_at = new Date().toISOString();
+        oldEx.richiedi_videocheck = false;
+        delete STATE.shiftCheckedEx[oldEx.id];
+        delete STATE.shiftExStatus[oldEx.id];
+        active.splice(idx, 1, newEx);
+        done.unshift(oldEx);
+      } else {
+        active.push(newEx);
+      }
+      STATE.replaceTarget = null;
+      stageOrSaveFaseExercises(faseId, [...active, ...done], toastMsg || `Sostituito con "${newEx.titolo}" ✓`);
+    }
+
+    function applyReplaceFromLibrary(libItemId) {
+      const rep = STATE.replaceTarget;
+      if (!rep) return;
+      const lib = (STATE.exerciseLibrary || []).find(x => x.id === libItemId);
+      if (!lib) return;
+      const newId = 'tmp_' + Math.random().toString(36).slice(2, 8);
+      closeModal();
+      replaceExerciseInPlace(rep.faseId, rep.exId, {
+        id: newId,
+        titolo: lib.titolo,
+        distretto: lib.distretto || 'Generale',
+        modalita: lib.modalita || 'tolleranza',
+        criterio_stop: lib.criterio_stop || '',
+        durata_sec: lib.durata_sec || 0,
+        serie: lib.serie || 1,
+        recupero_sec: lib.recupero_sec || 30,
+        bilaterale: Boolean(lib.bilaterale),
+        cue: lib.cue || '',
+        video_url: lib.video_url || '',
+        video_type: lib.video_type || 'none',
+        media: (lib.media || []).map(m => ({ url: m.url, type: m.type, label: m.label || '' }))
+      }, `Sostituito con "${lib.titolo}" ✓`);
+    }
+
+    /* ===========================
+       SOSTITUISCI IN 1 TAP + RITOCCO LAMPO DOSAGGIO / CUE (v5.5)
+       =========================== */
+
+    function openReplaceExerciseModal(faseId, exId) {
+      const ex = STATE.schedules.find(e => e.id === exId);
+      if (!ex) return;
+      openSheet(`Sostituisci esercizio`, `
+        <div class="space-y-3.5">
+          <div class="p-3.5 rounded-2xl bg-[#F9F9FB] border border-black/[0.06]">
+            <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#8E8E93] mb-0.5">Esercizio attuale</div>
+            <div class="text-sm font-extrabold text-[#1C1C1E]">${esc(ex.titolo)}</div>
+            <p class="text-[11px] text-[#636366] mt-1">Il vecchio esercizio passerà nei <strong>Superati</strong> (mantenendo lo storico) e il nuovo prenderà subito il suo posto in lista.</p>
+          </div>
+
+          <button type="button" onclick="openLibraryPickerModal('${esc(faseId)}', false, '${esc(exId)}')"
+            class="w-full p-4 rounded-2xl bg-[#0D9488] text-white text-left flex items-center justify-between gap-3 shadow-sm active:scale-[0.98] transition">
+            <div>
+              <div class="text-sm font-extrabold">Scegli sostituto dalla Libreria</div>
+              <div class="text-[11px] text-teal-100 mt-0.5">Un tap sull'esercizio e lo scambio è fatto</div>
+            </div>
+            <span class="shrink-0">${ICONS.book}</span>
+          </button>
+
+          <button type="button" onclick="openQuickCaptureModal('${esc(faseId)}', '${esc(exId)}')"
+            class="w-full p-4 rounded-2xl bg-[#1C1C1E] text-white text-left flex items-center justify-between gap-3 shadow-sm active:scale-[0.98] transition">
+            <div>
+              <div class="text-sm font-extrabold">Scatta nuovo esercizio</div>
+              <div class="text-[11px] text-slate-300 mt-0.5">Fotografa al volo la progressione sul paziente</div>
+            </div>
+            <span class="shrink-0">${ICONS.camera}</span>
+          </button>
+
+          <div class="pt-2 border-t border-black/[0.06]">
+            <button type="button" onclick="closeModal(); toggleExerciseCompleted('${esc(faseId)}','${esc(exId)}',true);"
+              class="w-full py-2.5 rounded-xl bg-emerald-50 text-[#248A3D] text-xs font-bold active:scale-[0.98]">
+              Segna solo come superato (togli da casa senza sostituire)
+            </button>
+          </div>
+        </div>`);
+    }
+
+    function setQuickTuneMode(m) {
+      const inp = document.getElementById('qtModeVal');
+      if (inp) inp.value = m;
+      ['tolleranza', 'forchetta', 'tempo'].forEach(k => {
+        const b = document.getElementById('qtModeBtn_' + k);
+        if (b) b.className = 'py-2 rounded-[10px] text-xs font-bold transition ' + (k === m ? 'ios-seg-active' : 'text-[#636366]');
+      });
+      const tf = document.getElementById('qtTimeRow');
+      if (tf) tf.classList.toggle('hidden', m !== 'tempo');
+    }
+
+    function openQuickTuneModal(faseId, exId) {
+      const ex = STATE.schedules.find(e => e.id === exId);
+      if (!ex) return;
+      const quickCritChips = [
+        'Aumenta resistenza / carico progressivo',
+        'Fermati a lieve fatica (dolore max 3/10)',
+        '6-12 ripetizioni lente a tolleranza',
+        'Finché il controllo resta pulito',
+        'Muoviti lento senza dolore'
+      ];
+      const curMode = ex.modalita || 'tolleranza';
+
+      openSheet(`Ritocco rapido`, `
+        <div class="space-y-3.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[15px] font-extrabold text-[#1C1C1E] truncate">${esc(ex.titolo)}</div>
+              <div class="text-[11px] text-[#8E8E93]">Modifica dosaggio o correzione al volo</div>
+            </div>
+            <button type="button" onclick="closeModal(); openExerciseModal('${esc(faseId)}','${esc(exId)}');" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-[#F2F2F7] text-[#007AFF] text-[11px] font-bold">Foto / Tutto</button>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-[#3C3C43] mb-1">Criterio / Dosaggio / Carico</label>
+            <input id="qtCriterio" value="${esc(ex.criterio_stop || '')}" placeholder="es. Elastico rosso, 8-12 rip lente..." class="w-full px-3.5 py-2.5 bg-[#F2F2F7] rounded-xl text-xs font-semibold focus:bg-white focus:ring-2 focus:ring-[#0D9488] mb-2" />
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              ${quickCritChips.map(c => `<button type="button" onclick="document.getElementById('qtCriterio').value='${esc(c).replace(/'/g, "\\'")}';" class="shrink-0 px-2.5 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200/80 text-[10px] font-bold">${esc(c.slice(0, 26))}${c.length > 26 ? '...' : ''}</button>`).join('')}
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-[#3C3C43] mb-1.5">Modalità</label>
+            <input type="hidden" id="qtModeVal" value="${esc(curMode)}" />
+            <div class="ios-seg-track grid grid-cols-3 gap-1">
+              <button type="button" id="qtModeBtn_tolleranza" onclick="setQuickTuneMode('tolleranza')" class="py-2 rounded-[10px] text-xs font-bold transition ${curMode === 'tolleranza' ? 'ios-seg-active' : 'text-[#636366]'}">Tolleranza</button>
+              <button type="button" id="qtModeBtn_forchetta" onclick="setQuickTuneMode('forchetta')" class="py-2 rounded-[10px] text-xs font-bold transition ${curMode === 'forchetta' ? 'ios-seg-active' : 'text-[#636366]'}">Forchetta</button>
+              <button type="button" id="qtModeBtn_tempo" onclick="setQuickTuneMode('tempo')" class="py-2 rounded-[10px] text-xs font-bold transition ${curMode === 'tempo' ? 'ios-seg-active' : 'text-[#636366]'}">Timer</button>
+            </div>
+          </div>
+
+          <div id="qtTimeRow" class="${curMode === 'tempo' ? '' : 'hidden'} grid grid-cols-3 gap-2 p-2.5 rounded-2xl bg-[#F9F9FB] border border-black/[0.06]">
+            <div><label class="block text-[10px] font-bold text-[#8E8E93] mb-1 text-center">Serie</label><input id="qtSerie" type="number" value="${ex.serie || 3}" class="w-full px-2 py-1.5 bg-white border border-black/[0.08] rounded-xl text-sm font-bold tabular-nums text-center" /></div>
+            <div><label class="block text-[10px] font-bold text-[#8E8E93] mb-1 text-center">Sec. lavoro</label><input id="qtDurata" type="number" value="${ex.durata_sec || 30}" class="w-full px-2 py-1.5 bg-white border border-black/[0.08] rounded-xl text-sm font-bold tabular-nums text-center" /></div>
+            <div><label class="block text-[10px] font-bold text-[#8E8E93] mb-1 text-center">Sec. rec.</label><input id="qtRec" type="number" value="${ex.recupero_sec || 30}" class="w-full px-2 py-1.5 bg-white border border-black/[0.08] rounded-xl text-sm font-bold tabular-nums text-center" /></div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-[#3C3C43] mb-1">Cue tecnico / Correzione vista oggi</label>
+            <textarea id="qtCue" rows="2" placeholder="es. Non compensare con la spalla, scendi lento in 3s..." class="w-full px-3.5 py-2 bg-[#F2F2F7] rounded-xl text-xs focus:bg-white focus:ring-2 focus:ring-[#0D9488]">${esc(ex.cue || '')}</textarea>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-[#F2F2F7] cursor-pointer">
+              <span class="text-xs font-bold text-[#1C1C1E]">Bilaterale</span>
+              <input id="qtBilat" type="checkbox" ${ex.bilaterale ? 'checked' : ''} class="w-4 h-4 accent-[#0D9488]" />
+            </label>
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-violet-50 border border-violet-200/70 cursor-pointer">
+              <span class="text-xs font-bold text-violet-900">Video-Check</span>
+              <input id="qtReqVc" type="checkbox" ${ex.richiedi_videocheck ? 'checked' : ''} class="w-4 h-4 accent-violet-600" />
+            </label>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 pt-2 border-t border-black/[0.06]">
+            <button type="button" onclick="closeModal(); openReplaceExerciseModal('${esc(faseId)}','${esc(exId)}');" class="py-2 rounded-xl bg-[#007AFF]/10 text-[#007AFF] text-xs font-bold">⇄ Sostituisci</button>
+            <button type="button" onclick="closeModal(); toggleExerciseCompleted('${esc(faseId)}','${esc(exId)}',true);" class="py-2 rounded-xl bg-emerald-50 text-[#248A3D] text-xs font-bold">✓ Segna superato</button>
+          </div>
+        </div>`,
+        `<div class="flex gap-2">
+          <button type="button" onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-black/[0.08] text-sm font-bold text-[#3C3C43]">Annulla</button>
+          <button type="button" onclick="submitQuickTune('${esc(faseId)}','${esc(exId)}')" class="flex-1 py-3 rounded-2xl bg-[#0D9488] text-white text-sm font-extrabold">Applica ✓</button>
+        </div>`);
+    }
+
+    function submitQuickTune(faseId, exId) {
+      const mode = document.getElementById('qtModeVal')?.value || 'tolleranza';
+      const crit = (document.getElementById('qtCriterio')?.value || '').trim();
+      const cue = (document.getElementById('qtCue')?.value || '').trim();
+      const bilat = Boolean(document.getElementById('qtBilat')?.checked);
+      const reqVc = Boolean(document.getElementById('qtReqVc')?.checked);
+      const serie = Number(document.getElementById('qtSerie')?.value) || 3;
+      const durata = Number(document.getElementById('qtDurata')?.value) || 30;
+      const rec = Number(document.getElementById('qtRec')?.value) || 30;
+
+      const list = getFaseExercises(faseId).map(e => {
+        if (e.id !== exId) return e;
+        return {
+          ...e,
+          modalita: mode,
+          criterio_stop: crit,
+          cue: cue,
+          bilaterale: bilat,
+          richiedi_videocheck: reqVc,
+          serie: mode === 'tempo' ? serie : e.serie,
+          durata_sec: mode === 'tempo' ? durata : e.durata_sec,
+          recupero_sec: mode === 'tempo' ? rec : e.recupero_sec
+        };
+      });
+      if (STATE.shiftExStatus[exId] !== 'new') STATE.shiftExStatus[exId] = 'updated';
+      closeModal();
+      stageOrSaveFaseExercises(faseId, list, 'Ritocco applicato ✓');
+    }
+
+    function openLibraryItemEditorModal(itemId) {
+      const it = itemId ? STATE.exerciseLibrary.find(x => x.id === itemId) : null;
+      STATE.editorMedia = it ? ((it.media && it.media.length) ? it.media.map(m => ({ ...m })) : (it.video_url ? [{ url: it.video_url, type: it.video_type, label: '' }] : [])) : [];
+
+      openSheet(it ? 'Modifica in Libreria' : 'Nuovo in Libreria', `
+        <div class="space-y-3">
+          <div class="p-3 rounded-2xl bg-[#1C1C1E] text-white space-y-2">
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-[#0D9488] text-white text-[11px] font-extrabold cursor-pointer">
+                ${ICONS.camera}<span>Foto (no volto)</span>
+                <input type="file" accept="image/*" class="hidden" onchange="handleFastPhotoNoFace(this)" />
+              </label>
+              <label class="flex items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white/15 text-white text-[11px] font-extrabold cursor-pointer">
+                ${ICONS.blur}<span>Foto + Pixela</span>
+                <input type="file" accept="image/*" class="hidden" onchange="openPhotoEditorFromFile(this)" />
+              </label>
+            </div>
+            <div id="exUploadStatus" class="text-[10px] text-teal-300"></div>
+            <div id="exMediaSeqBox" class="hidden"></div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-[#3C3C43] mb-1">Nome esercizio</label>
+            <input id="libEdTitolo" value="${esc(it ? it.titolo : '')}" class="w-full px-3.5 py-2.5 bg-[#F2F2F7] rounded-xl text-sm font-semibold" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs font-bold text-[#3C3C43] mb-1">Distretto</label>
+              <select id="libEdDist" class="w-full px-2.5 py-2 bg-[#F2F2F7] rounded-xl text-xs font-bold">
+                ${DISTRETTI_LIB.filter(d => d !== 'Tutti').map(d => `<option value="${esc(d)}" ${(it ? it.distretto : 'Generale') === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-[#3C3C43] mb-1">Modalità</label>
+              <select id="libEdMode" class="w-full px-2.5 py-2 bg-[#F2F2F7] rounded-xl text-xs font-bold">
+                <option value="tolleranza" ${!it || it.modalita === 'tolleranza' ? 'selected' : ''}>A tolleranza</option>
+                <option value="forchetta" ${it && it.modalita === 'forchetta' ? 'selected' : ''}>A forchetta</option>
+                <option value="tempo" ${it && it.modalita === 'tempo' ? 'selected' : ''}>Timer guidato</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-[#3C3C43] mb-1">Criterio / Guida</label>
+            <input id="libEdCrit" value="${esc(it ? it.criterio_stop : PRESET_CRITERIA[0])}" class="w-full px-3 py-2 bg-[#F2F2F7] rounded-xl text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-[#3C3C43] mb-1">Cue tecnico</label>
+            <textarea id="libEdCue" rows="2" class="w-full px-3 py-2 bg-[#F2F2F7] rounded-xl text-xs">${esc(it ? it.cue : '')}</textarea>
+          </div>
+        </div>`,
+        `<div class="flex gap-2">
+          <button type="button" onclick="renderLibraryPickerSheet()" class="flex-1 py-3 rounded-2xl bg-white border border-black/[0.08] text-sm font-bold text-[#3C3C43]">Indietro</button>
+          <button type="button" onclick="saveLibraryItemEditor('${esc(itemId || '')}')" class="flex-1 py-3 rounded-2xl bg-[#0D9488] text-white text-sm font-extrabold">Salva</button>
+        </div>`);
+      renderEditorMediaList();
+    }
+
+    async function saveLibraryItemEditor(itemId) {
+      const titolo = (document.getElementById('libEdTitolo')?.value || '').trim();
+      if (!titolo) return showToast('Inserisci il nome esercizio', true);
+      if (getPendingBgUploadCount() > 0) {
+        showToast('Attendo fine upload foto...');
+        await waitAllPendingUploads();
+      }
+      const mediaArr = (STATE.editorMedia || []).filter(m => m && m.url && !isUploadingMediaUrl(m.url));
+      const payload = {
+        id: itemId || null,
+        titolo: titolo,
+        distretto: document.getElementById('libEdDist').value,
+        modalita: document.getElementById('libEdMode').value,
+        criterio_stop: document.getElementById('libEdCrit').value.trim(),
+        cue: document.getElementById('libEdCue').value.trim(),
+        media: mediaArr,
+        video_url: mediaArr[0] ? mediaArr[0].url : '',
+        video_type: mediaArr[0] ? mediaArr[0].type : 'none'
+      };
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(res => {
+          setSyncing(-1);
+          if (res && res.item) {
+            const idx = STATE.exerciseLibrary.findIndex(x => x.id === res.item.id);
+            if (idx >= 0) STATE.exerciseLibrary[idx] = res.item;
+            else STATE.exerciseLibrary.push(res.item);
+            STATE.exerciseLibrary.sort((a, b) => a.titolo.localeCompare(b.titolo));
+          }
+          showToast('Salvato in Libreria ✓');
+          renderLibraryPickerSheet();
+        })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiSaveLibraryExercise(STATE.adminPin, payload);
+    }
+
+    function deleteLibraryItem(itemId) {
+      if (!confirm('Eliminare questo esercizio dalla libreria dello studio?')) return;
+      STATE.exerciseLibrary = STATE.exerciseLibrary.filter(x => x.id !== itemId);
+      renderLibraryPickerSheet();
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(() => { setSyncing(-1); showToast('Rimosso dalla libreria'); })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiDeleteLibraryExercise(STATE.adminPin, itemId);
+    }
+
+    /* ===========================
+       SCATTO RAPIDO "SCATTA E VAI" (UPLOAD IN BACKGROUND + SALVA IN LIBRERIA)
+       =========================== */
+
+    function openQuickCaptureModal(faseId, replaceExId) {
+      STATE.isUploadingMedia = false;
+      STATE.editorMedia = [];
+      STATE.replaceTarget = (faseId && replaceExId) ? { faseId: faseId, exId: replaceExId } : null;
+      const repOldEx = replaceExId ? STATE.schedules.find(e => e.id === replaceExId) : null;
+      revokeEditorPreview();
+
+      openSheet(repOldEx ? `Sostituisci: ${repOldEx.titolo}` : 'Scatto rapido esercizio', `
+        <div class="space-y-3.5">
+          <div class="p-3.5 rounded-2xl bg-[#1C1C1E] text-white space-y-2.5">
+            <input type="hidden" id="exVideoUrl" value="" />
+            <input type="hidden" id="exMediaKind" value="image" />
+            <div class="grid grid-cols-2 gap-2">
+              <label class="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-[#0D9488] text-white text-xs font-extrabold cursor-pointer active:scale-[0.98]">
+                ${ICONS.camera}<span>Foto rapida</span>
+                <span class="text-[9px] font-medium text-teal-100">Senza volto · istantanea</span>
+                <input type="file" accept="image/*" class="hidden" onchange="handleFastPhotoNoFace(this)" />
+              </label>
+              <label class="flex flex-col items-center justify-center gap-1 py-3 px-2 rounded-xl bg-white/15 text-white text-xs font-extrabold cursor-pointer active:scale-[0.98]">
+                ${ICONS.blur}<span>Foto + Pixela</span>
+                <span class="text-[9px] font-medium text-slate-300">Auto volto + freccia</span>
+                <input type="file" accept="image/*" class="hidden" onchange="openPhotoEditorFromFile(this)" />
+              </label>
+            </div>
+            <div class="flex items-center justify-between pt-0.5">
+              <span id="exUploadStatus" class="text-[11px] font-semibold text-teal-300 truncate">Scatta 1-3 foto: salgono in background</span>
+              <label class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/10 text-[10px] font-bold text-slate-200 cursor-pointer">
+                ${ICONS.video}<span>Video Mac</span>
+                <input type="file" accept="video/*" class="hidden" onchange="handleTherapistMediaUpload(this, 'video', 'exVideoUrl', 'exUploadStatus')" />
+              </label>
+            </div>
+            <input id="exPixelateFace" type="checkbox" checked class="hidden" />
+            <div id="exMediaSeqBox" class="hidden"></div>
+            <div id="exVideoPreviewBox" class="hidden pt-1"></div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-[#3C3C43] mb-1">Nome esercizio</label>
+            <input id="qcTitolo" placeholder="es. Squat monopodalico su rialzo" class="w-full px-3.5 py-2.5 bg-[#F2F2F7] rounded-xl text-sm font-semibold focus:bg-white focus:ring-2 focus:ring-[#0D9488]" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-[#3C3C43] mb-1">Criterio / Dosaggio rapido</label>
+            <input id="qcCriterio" value="${esc(PRESET_CRITERIA[0])}" class="w-full px-3 py-2 bg-[#F2F2F7] rounded-xl text-xs mb-2" />
+            <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-1">
+              ${PRESET_CRITERIA.map((c, i) => `<button type="button" onclick="setCriterionChip('qcCriterio', PRESET_CRITERIA[${i}])" class="shrink-0 px-2.5 py-1 rounded-full bg-amber-50 text-amber-900 border border-amber-200/80 text-[10px] font-bold">${esc(c.slice(0, 24))}...</button>`).join('')}
+            </div>
+          </div>
+
+          <div class="p-3 rounded-2xl bg-[#F2F2F7] space-y-2">
+            <label class="flex items-center justify-between cursor-pointer">
+              <span class="text-xs font-bold text-[#1C1C1E]">Salva anche in Libreria Studio</span>
+              <input id="qcSaveLib" type="checkbox" onchange="document.getElementById('qcDistWrap').classList.toggle('hidden', !this.checked)" class="w-4 h-4 accent-[#0D9488]" />
+            </label>
+            <div id="qcDistWrap" class="hidden flex items-center justify-between gap-2 pt-1">
+              <span class="text-[11px] text-[#636366] font-semibold">Distretto:</span>
+              <select id="qcDist" class="px-2.5 py-1.5 rounded-lg bg-white border border-black/[0.08] text-xs font-bold">
+                ${DISTRETTI_LIB.filter(d => d !== 'Tutti').map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        </div>`,
+        `<div class="flex gap-2">
+          <button type="button" onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-black/[0.08] text-sm font-bold text-[#3C3C43]">Annulla</button>
+          <button type="button" onclick="submitQuickCapture('${esc(faseId)}')" class="flex-1 py-3 rounded-2xl bg-[#0D9488] text-white text-sm font-extrabold">Aggiungi subito ✓</button>
+        </div>`);
+
+      renderEditorMediaList();
+      setTimeout(preloadMediaPipeFaceDetector, 400);
+    }
+
+    function submitQuickCapture(faseId) {
+      const faseObj = STATE.fasi.find(f => f.id === faseId);
+      if (!faseObj) return showToast('Fase non trovata', true);
+      const titolo = (document.getElementById('qcTitolo')?.value || '').trim();
+      if (!titolo) return showToast('Inserisci il nome dell\'esercizio', true);
+      const criterio = (document.getElementById('qcCriterio')?.value || '').trim();
+      const saveLib = Boolean(document.getElementById('qcSaveLib')?.checked);
+      const dist = document.getElementById('qcDist') ? document.getElementById('qcDist').value : 'Generale';
+
+      const mediaArr = (STATE.editorMedia || []).filter(m => m && m.url).map(m => ({ url: m.url, type: m.type, label: m.label || '' }));
+      const newEx = cleanExercisePayload({
+        id: 'tmp_' + Math.random().toString(36).slice(2, 8),
+        titolo: titolo,
+        distretto: dist,
+        modalita: 'tolleranza',
+        criterio_stop: criterio,
+        media: mediaArr,
+        video_url: mediaArr[0] ? mediaArr[0].url : '',
+        video_type: mediaArr[0] ? mediaArr[0].type : 'none',
+        completato: false
+      }, faseObj, getFaseExercises(faseId).length + 1);
+
+      if (saveLib) {
+        const libObj = {
+          id: 'tmp_lib_' + Math.random().toString(36).slice(2, 6),
+          titolo: titolo,
+          distretto: dist,
+          modalita: 'tolleranza',
+          criterio_stop: criterio,
+          durata_sec: 0, serie: 1, recupero_sec: 30, bilaterale: false, cue: '',
+          video_url: newEx.video_url, video_type: newEx.video_type, media: mediaArr
+        };
+        STATE.pendingLibraryAdds.push(libObj);
+        if (!STATE.exerciseLibrary.some(x => x.titolo.toLowerCase() === titolo.toLowerCase())) {
+          STATE.exerciseLibrary.push(libObj);
+          STATE.exerciseLibrary.sort((a, b) => a.titolo.localeCompare(b.titolo));
+        }
+      }
+
+      const rep = STATE.replaceTarget && STATE.replaceTarget.faseId === faseId ? STATE.replaceTarget : null;
+      closeModal();
+      if (rep) {
+        replaceExerciseInPlace(faseId, rep.exId, newEx, saveLib ? 'Sostituito + salvato in Libreria ✓' : `Sostituito con "${titolo}" ✓`);
+      } else {
+        STATE.shiftExStatus[newEx.id] = 'new';
+        const list = getFaseExercises(faseId).map(e => ({ ...e }));
+        list.push(newEx);
+        stageOrSaveFaseExercises(faseId, list, saveLib ? 'Aggiunto + salvato in Libreria ✓' : 'Esercizio aggiunto ✓');
+      }
+    }
+
+    function quickToggleExerciseFlag(faseId, exId, field) {
+      const list = getFaseExercises(faseId).map(e => e.id === exId ? { ...e, [field]: !e[field] } : e);
+      stageOrSaveFaseExercises(faseId, list, field === 'richiedi_videocheck' ? 'Video-check aggiornato' : 'Aggiornato');
+    }
+
+    function quickCycleExerciseMode(faseId, exId) {
+      const order = ['tolleranza', 'forchetta', 'tempo'];
+      const list = getFaseExercises(faseId).map(e => {
+        if (e.id !== exId) return e;
+        const next = order[(order.indexOf(e.modalita) + 1) % order.length];
+        return {
+          ...e,
+          modalita: next,
+          serie: next === 'tempo' ? (e.serie || 3) : e.serie,
+          durata_sec: next === 'tempo' ? (e.durata_sec || 30) : e.durata_sec
+        };
+      });
+      stageOrSaveFaseExercises(faseId, list, 'Modalità cambiata');
+    }
+
+    /* ===========================
+       SALVA E CHIUDI TURNO (UN SOLO CLICK PER TUTTI I PAZIENTI IN SALA + PUSH)
+       =========================== */
+
+    async function waitAllPendingUploads() {
+      const pending = Object.keys(BG_UPLOADS)
+        .map(k => BG_UPLOADS[k])
+        .filter(u => u && u.status === 'uploading' && u.promise);
+      if (!pending.length) return;
+      await Promise.all(pending.map(u => u.promise));
+    }
+
+    function stageOrSaveFaseExercises(faseId, list, toastMsg) {
+      const faseObj = STATE.fasi.find(f => f.id === faseId);
+      if (!faseObj) return;
+      const others = STATE.schedules.filter(e => e.fase_id !== faseId);
+      const updated = list.map((ex, i) => cleanExercisePayload(ex, faseObj, i + 1));
+      STATE.schedules = [...others, ...updated];
+
+      // In Modalità Sala (paziente in_studio): salva istantaneamente in bozza locale — zero attese bloccanti!
+      if (isPatientInShiftMode(faseObj.patient_id)) {
+        STATE.dirtyFasi[faseId] = true;
+        persistShiftDraftLocal();
+        render();
+        if (toastMsg) showToast(toastMsg);
+        return;
+      }
+
+      // Paziente fuori sala: salva subito su Sheets in background
+      render();
+      if (toastMsg) showToast(toastMsg);
+      syncFaseDirectBackground(faseId, updated);
+    }
+
+    async function syncFaseDirectBackground(faseId, updatedList) {
+      await waitAllPendingUploads();
+      const freshList = getFaseExercises(faseId);
+      const faseObj = STATE.fasi.find(f => f.id === faseId);
+      if (!faseObj) return;
+      const payload = (freshList.length ? freshList : updatedList).map((ex, i) => cleanExercisePayload(ex, faseObj, i + 1));
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); })
+        .withFailureHandler(err => { setSyncing(-1); showToast('Errore salvataggio: ' + err.message, true); })
+        .apiSaveSchedule(STATE.adminPin, faseId, payload);
+    }
+
+    function openCloseTurnModal() {
+      const inRoom = STATE.patients.filter(p => p.stato === 'in_studio');
+      if (!inRoom.length) return;
+      const bgUp = getPendingBgUploadCount();
+
+      openSheet(`Chiudi turno (${inRoom.length})`, `
+        <div class="space-y-3.5">
+          ${bgUp > 0 ? `<div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-semibold">Ci sono ancora ${bgUp} foto in caricamento: confermando attenderò automaticamente il completamento (pochi secondi).</div>` : ''}
+          <p class="text-xs text-[#636366]">Con un solo tocco salvi tutte le schede modificate e liberi la sala per il turno successivo. Togli la spunta solo a chi rimane anche l'ora dopo.</p>
+          <div class="space-y-2">
+            ${inRoom.map(p => {
+              const dirty = isPatientDirty(p.id);
+              const canPush = dirty && p.push_enabled && !p.accesso_bloccato;
+              const prog = getShiftProgressForPatient(p.id);
+              return `
+                <label class="flex items-center justify-between gap-2 p-3 rounded-2xl bg-[#F9F9FB] border border-black/[0.06] cursor-pointer">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <input type="checkbox" name="closeTurnPat" value="${esc(p.id)}" checked class="w-4 h-4 accent-[#0D9488] shrink-0" />
+                    <div class="min-w-0">
+                      <div class="text-sm font-bold text-[#1C1C1E] truncate">${esc(p.nome)}</div>
+                      <div class="text-[11px] ${dirty ? 'text-[#0D9488] font-bold' : 'text-[#8E8E93]'}">
+                        ${prog.total > 0 ? `✓ ${prog.done}/${prog.total} in sala · ` : ''}${dirty ? 'Scheda aggiornata' : 'Scheda invariata'}${canPush ? ' · Push pronta' : ''}
+                      </div>
+                    </div>
+                  </div>
+                  ${dirty ? `<span class="shrink-0 px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 text-[10px] font-bold">Da salvare</span>` : ''}
+                </label>`;
+            }).join('')}
+          </div>
+
+          <label class="flex items-center justify-between p-3.5 rounded-2xl bg-[#0D9488]/10 border border-[#0D9488]/25 cursor-pointer">
+            <div class="min-w-0 pr-2">
+              <div class="text-xs font-extrabold text-[#0F766E]">Notifica push "Scheda aggiornata"</div>
+              <div class="text-[10px] text-[#0F766E]/80">Inviata solo ai pazienti a cui hai modificato la scheda</div>
+            </div>
+            <input id="closeTurnSendPush" type="checkbox" checked class="w-4 h-4 accent-[#0D9488] shrink-0" />
+          </label>
+        </div>`,
+        `<div class="flex gap-2">
+          <button type="button" onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-black/[0.08] text-sm font-bold text-[#3C3C43]">Annulla</button>
+          <button id="confirmCloseTurnBtn" type="button" onclick="executeCloseTurnBatch()" class="flex-1 py-3 rounded-2xl bg-[#0D9488] text-white text-sm font-extrabold">Salva e chiudi ✓</button>
+        </div>`);
+    }
+
+    async function executeCloseTurnBatch() {
+      const boxes = Array.from(document.querySelectorAll('input[name="closeTurnPat"]:checked'));
+      const closeIds = boxes.map(b => b.value);
+      const sendPush = Boolean(document.getElementById('closeTurnSendPush')?.checked);
+      const btn = document.getElementById('confirmCloseTurnBtn');
+      if (!closeIds.length && getAllDirtyFaseIds().length === 0) return closeModal();
+
+      if (btn) { btn.disabled = true; btn.textContent = getPendingBgUploadCount() > 0 ? 'Attendo foto...' : 'Salvataggio turno...'; }
+      await waitAllPendingUploads();
+
+      const allDirtyFasi = getAllDirtyFaseIds();
+      const faseUpdates = allDirtyFasi.map(fid => {
+        const f = STATE.fasi.find(x => x.id === fid);
+        if (!f) return null;
+        return {
+          faseId: fid,
+          exercises: getFaseExercises(fid).map((ex, i) => cleanExercisePayload(ex, f, i + 1))
+        };
+      }).filter(Boolean);
+
+      const dirtyPatSet = new Set(allDirtyFasi.map(fid => {
+        const f = STATE.fasi.find(x => x.id === fid);
+        return f ? f.patient_id : '';
+      }).filter(Boolean));
+      const notifyIds = sendPush ? Array.from(dirtyPatSet) : [];
+      const newLibItems = (STATE.pendingLibraryAdds || []).slice();
+
+      if (btn) btn.textContent = 'Salvataggio su Google...';
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(res => {
+          setSyncing(-1);
+          STATE.dirtyFasi = {};
+          STATE.pendingLibraryAdds = [];
+          clearShiftUiStateForPatients(closeIds);
+          if (Object.keys(STATE.shiftCheckedEx || {}).length === 0 && Object.keys(STATE.shiftExStatus || {}).length === 0) {
+            safeStorageRemove(STORAGE_SHIFT_DRAFT_KEY);
+          }
+          if (res && res.bundle) {
+            STATE.selectedPatientId = null;
+            STATE.selectedPercorsoId = null;
+            STATE.selectedFaseId = null;
+            applyBundle(res.bundle);
+            // Se la sala ora è vuota, lascia selectedPatientId null così mostra subito "Sala pronta -> Apri turno"
+            if (STATE.patients.filter(p => p.stato === 'in_studio').length === 0) {
+              STATE.selectedPatientId = null;
+            }
+          }
+          closeModal();
+          render();
+          const pushTxt = (res && res.pushedCount > 0) ? ` · ${res.pushedCount} push inviat${res.pushedCount === 1 ? 'a' : 'e'}` : '';
+          showToast(`Turno chiuso e salvato ✓${pushTxt}`);
+        })
+        .withFailureHandler(err => {
+          setSyncing(-1);
+          if (btn) { btn.disabled = false; btn.textContent = 'Salva e chiudi ✓'; }
+          showToast('Errore salvataggio turno: ' + err.message, true);
+        })
+        .apiCloseTurnBatch(STATE.adminPin, {
+          closePatientIds: closeIds,
+          faseUpdates: faseUpdates,
+          notifyPatientIds: notifyIds,
+          newLibraryItems: newLibItems,
+          returnBundle: true
+        });
+    }
+
+    async function syncAndCloseSinglePatient(patientId, closeToAttivo, onDoneCallback) {
+      await waitAllPendingUploads();
+      const dirtyFasi = getDirtyFasiForPatient(patientId);
+      const faseUpdates = dirtyFasi.map(fid => {
+        const f = STATE.fasi.find(x => x.id === fid);
+        return f ? { faseId: fid, exercises: getFaseExercises(fid).map((ex, i) => cleanExercisePayload(ex, f, i + 1)) } : null;
+      }).filter(Boolean);
+
+      if (!closeToAttivo && !faseUpdates.length) {
+        if (onDoneCallback) onDoneCallback();
+        return;
+      }
+
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(res => {
+          setSyncing(-1);
+          clearShiftDraftForFasi(dirtyFasi);
+          if (closeToAttivo) {
+            clearShiftUiStateForPatients([patientId]);
+            const p = STATE.patients.find(x => x.id === patientId);
+            if (p) { p.stato = 'attivo'; p.attivo_in_studio = false; }
+            if (STATE.selectedPatientId === patientId) {
+              const nextRoom = STATE.patients.find(x => x.stato === 'in_studio');
+              STATE.selectedPatientId = nextRoom ? nextRoom.id : null;
+              if (nextRoom) ensureSelectionsForPatient(nextRoom.id);
+            }
+          }
+          if (res && res.savedByFase) {
+            Object.keys(res.savedByFase).forEach(fid => {
+              STATE.schedules = STATE.schedules.filter(e => e.fase_id !== fid).concat(res.savedByFase[fid]);
+            });
+          }
+          render();
+          if (closeToAttivo) {
+            const pushNote = res && res.pushedCount > 0 ? ' · Push inviata' : '';
+            showToast(`Scheda salvata e paziente chiuso ✓${pushNote}`);
+          } else if (faseUpdates.length) {
+            showToast('Bozza sincronizzata ✓');
+          }
+          if (onDoneCallback) onDoneCallback();
+        })
+        .withFailureHandler(err => {
+          setSyncing(-1);
+          showToast('Errore sincronizzazione: ' + err.message, true);
+          if (onDoneCallback) onDoneCallback();
+        })
+        .apiCloseTurnBatch(STATE.adminPin, {
+          closePatientIds: closeToAttivo ? [patientId] : [],
+          faseUpdates: faseUpdates,
+          notifyPatientIds: (closeToAttivo && faseUpdates.length > 0) ? [patientId] : [],
+          newLibraryItems: [],
+          returnBundle: false
+        });
     }
 
     /* ===========================
@@ -3577,18 +4821,20 @@
             </select>
           </div>
 
+          <div>
+            <label class="block text-xs font-bold text-slate-600 mb-1">Esercizi iniziali della nuova fase</label>
+            <select id="nfSourceMode" class="w-full px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs font-bold">
+              ${curAct ? `<option value="copy" selected>Copia gli esercizi attivi della Fase ${curAct.numero}</option>` : ''}
+              <option value="empty" ${!curAct ? 'selected' : ''}>Fase vuota (aggiungo dopo)</option>
+              ${(STATE.phaseTemplates || []).map(t => `<option value="tpl:${esc(t.id)}">Template: ${esc(t.titolo)} (${(t.exercises || []).length} es.)</option>`).join('')}
+            </select>
+          </div>
+
           ${curAct ? `
             <div>
               <label class="block text-xs font-bold text-slate-600 mb-1">Nota chiusura Fase ${curAct.numero} (opzionale)</label>
               <input id="nfNotePrev" placeholder="es. Dolore sotto 2/10, pronto per carico progressivo" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-xs" />
-            </div>
-            <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
-              <input id="nfCopyEx" type="checkbox" checked class="w-4 h-4 mt-0.5 accent-teal-600 shrink-0" />
-              <div class="text-xs text-slate-700 leading-snug">
-                <strong class="block text-slate-900">Copia gli esercizi attivi della Fase ${curAct.numero}</strong>
-                <span class="text-[11px] text-slate-500">Parti dagli esercizi attuali come base da modificare, invece che da zero.</span>
-              </div>
-            </label>` : ''}
+            </div>` : ''}
         </div>`,
         `<div class="flex gap-2">
           <button onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-bold text-slate-600">Annulla</button>
@@ -3597,12 +4843,14 @@
     }
 
     function submitCreateNextPhase(percorsoId) {
+      const modeVal = document.getElementById('nfSourceMode') ? document.getElementById('nfSourceMode').value : 'copy';
       const payload = {
         numero: Number(document.getElementById('nfNum').value) || 1,
         titolo: document.getElementById('nfTit').value.trim() || 'Nuova fase',
         frequenza: document.getElementById('nfFreq').value,
         note_chiusura_prev: document.getElementById('nfNotePrev') ? document.getElementById('nfNotePrev').value.trim() : '',
-        copy_active_exercises: Boolean(document.getElementById('nfCopyEx')?.checked)
+        copy_active_exercises: modeVal === 'copy',
+        template_id: modeVal.startsWith('tpl:') ? modeVal.slice(4) : ''
       };
       closeModal(); setSyncing(1);
       gasRun()
@@ -3893,16 +5141,18 @@
         completato: existing ? Boolean(existing.completato) : false
       }), faseObj, current.length + 1);
 
-      if (exId) { const idx = current.findIndex(e => e.id === exId); if (idx >= 0) current[idx] = data; }
-      else current.push(data);
+      if (exId) {
+        const idx = current.findIndex(e => e.id === exId);
+        if (idx >= 0) current[idx] = data;
+        if (STATE.shiftExStatus[data.id] !== 'new') STATE.shiftExStatus[data.id] = 'updated';
+      } else {
+        current.push(data);
+        STATE.shiftExStatus[data.id] = 'new';
+      }
 
       const payloadList = current.map((e, i) => cleanExercisePayload(e, faseObj, i + 1));
-      setExerciseSaveDisabled(true, 'Salvataggio...');
-      setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); closeModal(); render(); showToast('Esercizio salvato ✓'); })
-        .withFailureHandler(err => { setSyncing(-1); setExerciseSaveDisabled(false, 'Salva'); showToast('Errore salvataggio: ' + (err && err.message ? err.message : 'riprova'), true); })
-        .apiSaveSchedule(STATE.adminPin, faseId, payloadList);
+      closeModal();
+      stageOrSaveFaseExercises(faseId, payloadList, 'Esercizio salvato ✓');
     }
 
     function removeExercise(faseId, exId) {
@@ -3911,16 +5161,7 @@
     }
 
     function persistScheduleBackground(faseId, list, successMsg) {
-      const faseObj = STATE.fasi.find(f => f.id === faseId);
-      if (!faseObj) return;
-      const others = STATE.schedules.filter(e => e.fase_id !== faseId);
-      const updated = list.map((ex, i) => cleanExercisePayload(ex, faseObj, i + 1));
-      STATE.schedules = [...others, ...updated];
-      render(); setSyncing(1);
-      gasRun()
-        .withSuccessHandler(bundle => { setSyncing(-1); applyBundle(bundle); render(); if (successMsg) showToast(successMsg); })
-        .withFailureHandler(err => { setSyncing(-1); showToast('Errore salvataggio: ' + (err && err.message ? err.message : 'riprova'), true); refreshStudio(true); })
-        .apiSaveSchedule(STATE.adminPin, faseId, updated);
+      stageOrSaveFaseExercises(faseId, list, successMsg);
     }
 
     /* ===========================
@@ -4821,6 +6062,39 @@
             </button>
           </div>
 
+          <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-extrabold text-indigo-950">Privacy GDPR & Drive Privato</span>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white">v${esc(c.privacy_version || '1.0')}</span>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Indirizzo studio (per Informativa)</label>
+              <input id="cfgAddr" value="${esc(c.studio_address || '')}" placeholder="Via ..., Ostra (AN)" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Email / PEC studio</label>
+                <input id="cfgEmail" value="${esc(c.studio_email || '')}" placeholder="studio@pec.it" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-bold text-slate-600 mb-1">Partita IVA</label>
+                <input id="cfgPiva" value="${esc(c.studio_piva || '')}" placeholder="01234567890" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-mono" />
+              </div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-bold text-slate-600 mb-1">Tempi di conservazione (Informativa)</label>
+              <textarea id="cfgRetention" rows="2" class="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-[11px]">${esc(c.privacy_retention_text || '')}</textarea>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" onclick="openPatientPrivacyModal(true)" class="py-2 px-2 rounded-xl bg-white border border-indigo-200 text-indigo-800 text-[11px] font-bold active:scale-95">
+                Anteprima Informativa
+              </button>
+              <button type="button" onclick="lockDownDriveFilesAdmin()" class="py-2 px-2 rounded-xl bg-indigo-700 text-white text-[11px] font-bold active:scale-95">
+                Rendi privati vecchi file
+              </button>
+            </div>
+          </div>
+
           <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
             <div class="flex items-center justify-between">
               <span class="text-xs font-extrabold text-slate-800">Sicurezza Studio</span>
@@ -4858,6 +6132,18 @@
         .apiInstallPushTrigger(STATE.adminPin);
     }
 
+    function lockDownDriveFilesAdmin() {
+      if (!confirm('Impostare su PRIVATO (non accessibile via link pubblico) tutti i file già presenti nella cartella Drive dello studio?')) return;
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(res => {
+          setSyncing(-1);
+          showToast(`Drive messo in sicurezza: ${res.updated || 0} file impostati su privato ✓`);
+        })
+        .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
+        .apiLockDownDriveFiles(STATE.adminPin);
+    }
+
     function saveSettings() {
       const payload = {
         studio_name: document.getElementById('cfgName').value,
@@ -4865,6 +6151,10 @@
         pwa_url: document.getElementById('cfgPwaUrl').value,
         onesignal_app_id: document.getElementById('cfgOsAppId').value,
         onesignal_rest_key: document.getElementById('cfgOsKey').value,
+        studio_address: document.getElementById('cfgAddr') ? document.getElementById('cfgAddr').value : '',
+        studio_email: document.getElementById('cfgEmail') ? document.getElementById('cfgEmail').value : '',
+        studio_piva: document.getElementById('cfgPiva') ? document.getElementById('cfgPiva').value : '',
+        privacy_retention_text: document.getElementById('cfgRetention') ? document.getElementById('cfgRetention').value : '',
         new_admin_pin: document.getElementById('cfgPin').value
       };
       closeModal(); setSyncing(1);
@@ -4892,12 +6182,12 @@
           <div class="grid grid-cols-2 gap-2.5">
             <div>
               <label class="block text-xs font-bold text-slate-600 mb-1">PIN 6 cifre</label>
-              ${p && p.pin_custom ? `
+              ${p ? `
                 <div class="px-3 py-2.5 bg-teal-50/70 border border-teal-200 rounded-2xl flex items-center justify-between gap-1">
-                  <span class="text-[11px] font-bold text-teal-900 truncate">Personalizzato</span>
+                  <span class="text-[11px] font-bold text-teal-900 truncate">${p.pin_custom ? 'Personale (hash)' : 'Protetto (hash)'}</span>
                   <button type="button" onclick="openResetPinModal('${esc(p.id)}','dati')" class="shrink-0 text-[10px] font-extrabold text-teal-700 underline">Reset</button>
                 </div>` : `
-                <input id="pPin" value="${esc(p ? p.pin : '')}" maxlength="6" inputmode="numeric" placeholder="050286" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-mono" />`}
+                <input id="pPin" value="" maxlength="6" inputmode="numeric" placeholder="050286" class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm font-mono" />`}
             </div>
             <div><label class="block text-xs font-bold text-slate-600 mb-1">WhatsApp (con 39)</label><input id="pTel" value="${esc(p ? p.telefono : '')}" inputmode="tel" placeholder="39333..." class="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-2xl text-sm" /></div>
           </div>
@@ -4930,6 +6220,12 @@
                 <button type="button" onclick="regeneratePatientQr('${esc(p.id)}','dati')" class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-[11px] font-bold active:scale-95">
                   ${ICONS.refresh}<span>Rigenera QR</span>
                 </button>
+              </div>
+              <div class="pt-2 border-t border-black/[0.06] text-[10px] text-slate-600 flex items-center justify-between">
+                <span>Informativa Privacy:</span>
+                <strong class="${p.privacy_accepted_at ? 'text-emerald-700' : 'text-amber-700'}">
+                  ${p.privacy_accepted_at ? `Presa visione v${esc(p.privacy_version || '1.0')} (${formatDateShort(p.privacy_accepted_at)})` : 'In attesa al 1° accesso'}
+                </strong>
               </div>
             </div>` : ''}
           <div>
@@ -5014,10 +6310,13 @@
     function openQrModal(patientId) {
       const p = STATE.patients.find(x => x.id === patientId);
       if (!p) return;
+      if (isPatientDirty(patientId)) {
+        syncAndCloseSinglePatient(patientId, false);
+      }
       const link = `${STATE.webAppUrl}?p=${encodeURIComponent(p.token)}`;
       const pinSummary = p.pin_custom
         ? `<strong class="text-teal-700">personalizzato dal paziente</strong> (<button type="button" onclick="openResetPinModal('${esc(p.id)}','qr')" class="underline text-slate-700 font-bold">Reimposta</button>)`
-        : `<strong class="font-mono text-slate-900">${esc(p.pin)}</strong>`;
+        : `<strong class="text-slate-900">data di nascita (ggmmaa)</strong> <span class="text-[10px] text-slate-400">(protetto con hash)</span>`;
 
       openSheet(`Consegna a ${p.nome}`, `
         <div class="text-center">
@@ -5174,12 +6473,140 @@
             </button>
           </div>
 
-          <div class="pt-3 border-t border-slate-100">
+          <div class="pt-3 border-t border-slate-100 space-y-2">
+            <button type="button" onclick="openPatientPrivacyModal(false)" class="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-indigo-50 text-indigo-800 border border-indigo-200/80 text-xs font-extrabold active:scale-[0.98]">
+              ${ICONS.shield}<span>Informativa Privacy e Consensi</span>
+            </button>
             <button type="button" onclick="patientManualLogout()" class="w-full py-2.5 rounded-2xl bg-slate-100 text-slate-600 text-xs font-bold">
               Disconnetti questo telefono
             </button>
           </div>
         </div>`);
+    }
+
+    function buildPrivacyNoticeSectionsHtml(cfg) {
+      const c = cfg || {};
+      const sName = c.studioName || STATE.studioName || 'Dott. Luca Rossetti - Fisioterapista';
+      const sAddr = c.studioAddress || 'Ostra (AN)';
+      const sEmail = c.studioEmail || '[email / PEC studio]';
+      const sPiva = c.studioPiva ? ` · P.IVA ${c.studioPiva}` : '';
+      const ret = c.retentionText || 'Documentazione sanitaria conservata per il periodo previsto dalla normativa vigente (fino a 10 anni); video-check eliminati entro 6 mesi dalla valutazione o su richiesta.';
+      return `
+        <div class="space-y-3 text-[11px] text-slate-700 leading-relaxed">
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200">
+            <div class="font-extrabold text-slate-900 text-xs mb-1">1. Titolare del trattamento</div>
+            <p><strong>${esc(sName)}</strong>${esc(sPiva)}<br/>Sede: ${esc(sAddr)}<br/>Contatto per diritti privacy: ${esc(sEmail)}</p>
+          </div>
+
+          <div>
+            <div class="font-extrabold text-slate-900 text-xs mb-0.5">2. Tipologia di dati trattati</div>
+            <p>L'applicazione tratta dati identificativi o codici pseudonimi, recapito telefonico (se fornito) e <strong>dati relativi alla salute (Art. 9 Reg. UE 2016/679)</strong>: percorsi fisioterapici, schede esercizi, intensità dei sintomi (0–10), check-in 24 ore, attività funzionali (benchmark), note inserite dal paziente, nonché eventuali brevi video di controllo (<em>Video-Check</em>) e note audio di feedback.</p>
+          </div>
+
+          <div>
+            <div class="font-extrabold text-slate-900 text-xs mb-0.5">3. Finalità e base giuridica</div>
+            <ul class="list-disc pl-4 space-y-1">
+              <li><strong>Supporto alla terapia e riabilitazione domiciliare:</strong> necessario per finalità di prevenzione, diagnosi, assistenza o terapia sanitaria svolte da un professionista soggetto al segreto professionale (<strong>Art. 6(1)(b) e Art. 9(2)(h) GDPR</strong>). Il conferimento è necessario per usufruire della scheda digitale.</li>
+              <li><strong>Funzionalità facoltative (Art. 6(1)(a) e Art. 9(2)(a) GDPR):</strong> l'invio di <em>Video-Check</em>, l'attivazione di <em>notifiche push</em> di promemoria e l'eventuale apertura volontaria di <em>WhatsApp</em> sono completamente facoltativi e basati sul tuo consenso libero e revocabile in qualsiasi momento, senza conseguenze sul percorso di cura.</li>
+            </ul>
+          </div>
+
+          <div>
+            <div class="font-extrabold text-slate-900 text-xs mb-0.5">4. Misure di sicurezza e minimizzazione</div>
+            <p>L'accesso avviene tramite link personale protetto da PIN salvato in forma cifrata non reversibile (hash SHA-256 con salt), sessioni revocabili e blocco automatico dopo tentativi errati. I file multimediali sono archiviati in forma <strong>privata</strong> (non accessibili tramite link pubblico) e le immagini/video prevedono l'<strong>oscuramento (pixelatura) del volto</strong> per ridurre i dati biometrici. Le eventuali notifiche push contengono esclusivamente testi neutri e anonimi, privi di nominativi e dati sanitari.</p>
+          </div>
+
+          <div>
+            <div class="font-extrabold text-slate-900 text-xs mb-0.5">5. Fornitori tecnici e destinatari</div>
+            <p>I dati clinici non vengono diffusi, venduti né usati per profilazione o marketing. Per il funzionamento tecnico lo studio si avvale di fornitori selezionati (es. infrastruttura cloud Google per archiviazione privata, GitHub Pages per la sola interfaccia grafica statica priva di dati sanitari, OneSignal esclusivamente per recapitare notifiche push anonime se attivate) e di una postazione locale protetta dello studio per l'elaborazione dei video. Eventuali trasferimenti extra-UE avvengono nel rispetto del Capo V del GDPR (clausole contrattuali standard / decisioni di adeguatezza).</p>
+          </div>
+
+          <div>
+            <div class="font-extrabold text-slate-900 text-xs mb-0.5">6. Tempi di conservazione</div>
+            <p>${esc(ret)}</p>
+          </div>
+
+          <div>
+            <div class="font-extrabold text-slate-900 text-xs mb-0.5">7. I tuoi diritti (Artt. 15–22 GDPR)</div>
+            <p>Puoi chiedere in qualsiasi momento l'accesso ai tuoi dati, la rettifica, la cancellazione (nei limiti degli obblighi di conservazione sanitaria), la limitazione, la portabilità e revocare i consensi facoltativi direttamente dalla sezione <em>Sicurezza e PIN</em> o scrivendo al Titolare. Hai inoltre diritto di proporre reclamo al <strong>Garante per la protezione dei dati personali</strong> (<em>www.garanteprivacy.it</em>).</p>
+          </div>
+        </div>`;
+    }
+
+    function openPatientPrivacyModal(isAdminPreview) {
+      const cfg = isAdminPreview
+        ? {
+            version: (STATE.config && STATE.config.privacy_version) || '1.0',
+            studioName: STATE.studioName,
+            studioAddress: (STATE.config && STATE.config.studio_address) || '',
+            studioEmail: (STATE.config && STATE.config.studio_email) || '',
+            studioPiva: (STATE.config && STATE.config.studio_piva) || '',
+            retentionText: (STATE.config && STATE.config.privacy_retention_text) || ''
+          }
+        : ((STATE.patientData && STATE.patientData.privacyConfig) || { version: '1.0', studioName: STATE.studioName });
+      const p = (!isAdminPreview && STATE.patientData && STATE.patientData.patient) ? STATE.patientData.patient : null;
+
+      openSheet(`Informativa Privacy (v${cfg.version || '1.0'})`, `
+        <div class="space-y-4">
+          ${p && p.privacy_accepted_at ? `
+            <div class="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900">
+              Presa visione registrata il ${formatDateTime(p.privacy_accepted_at)} (v${esc(p.privacy_version || cfg.version)})
+            </div>` : ''}
+
+          ${buildPrivacyNoticeSectionsHtml(cfg)}
+
+          ${p ? `
+            <div class="pt-3 border-t border-slate-200 space-y-2.5">
+              <div class="text-xs font-extrabold text-slate-900">Gestione consensi facoltativi</div>
+              <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <input id="privModalVc" type="checkbox" ${p.privacy_consent_videocheck ? 'checked' : ''} class="w-4 h-4 mt-0.5 accent-[#0D9488] shrink-0" />
+                <span class="text-xs text-slate-700 leading-snug"><strong class="text-slate-900">Video-Check esercizi:</strong> acconsento all'invio di brevi video per la valutazione tecnica (con oscuramento volto).</span>
+              </label>
+              <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 cursor-pointer">
+                <input id="privModalPush" type="checkbox" ${p.privacy_consent_push ? 'checked' : ''} class="w-4 h-4 mt-0.5 accent-[#0D9488] shrink-0" />
+                <span class="text-xs text-slate-700 leading-snug"><strong class="text-slate-900">Notifiche Push anonime:</strong> acconsento a ricevere promemoria e avvisi privi di dati sanitari.</span>
+              </label>
+            </div>` : ''}
+        </div>`,
+        p ? `
+          <div class="flex gap-2">
+            <button type="button" onclick="closeModal()" class="flex-1 py-3 rounded-2xl bg-white border border-slate-200 text-sm font-bold text-slate-600">Chiudi</button>
+            <button type="button" onclick="submitPatientPrivacyConsents('privModalVc','privModalPush',true)" class="flex-1 py-3 rounded-2xl bg-[#0D9488] text-white text-sm font-extrabold">Salva preferenze ✓</button>
+          </div>` : `<button type="button" onclick="closeModal()" class="w-full py-3 rounded-2xl bg-[#1C1C1E] text-white text-sm font-bold">Chiudi anteprima</button>`);
+    }
+
+    function submitPatientPrivacyConsents(vcId, pushId, isFromModal) {
+      if (!isFromModal) {
+        const ack = document.getElementById('privAckBox');
+        if (ack && !ack.checked) return showToast('Spunta la presa visione dell\'informativa per proseguire.', true);
+      }
+      const consentVc = Boolean(document.getElementById(vcId)?.checked);
+      const consentPush = Boolean(document.getElementById(pushId)?.checked);
+      const ver = (STATE.patientData && STATE.patientData.privacyConfig && STATE.patientData.privacyConfig.version) || '1.0';
+
+      if (STATE.previewReturnToAdmin) {
+        if (isFromModal) closeModal();
+        showToast('Modalità prova: preferenze privacy simulate');
+        return;
+      }
+
+      const btn = document.getElementById('privConfirmGateBtn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Salvataggio...'; }
+      setSyncing(1);
+      gasRun()
+        .withSuccessHandler(updated => {
+          setSyncing(-1);
+          STATE.patientData = updated;
+          if (isFromModal) closeModal();
+          render();
+          showToast('Preferenze privacy salvate ✓');
+        })
+        .withFailureHandler(err => {
+          setSyncing(-1);
+          if (btn) { btn.disabled = false; btn.textContent = 'Conferma e accedi alla scheda'; }
+          showToast(err.message, true);
+        })
+        .apiAcceptPatientPrivacy(STATE.patientToken, STATE.patientPin, ver, consentVc, consentPush);
     }
 
     function submitChangePatientPin() {
@@ -5268,6 +6695,50 @@
           </div>
           <button onclick="exitPatientPreview()" class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-900 text-white text-[11px] font-bold">Torna allo studio</button>
         </div>` : '';
+
+      const reqPrivVer = (d.privacyConfig && d.privacyConfig.version) || '1.0';
+      if (!STATE.previewReturnToAdmin && (!p.privacy_accepted_at || String(p.privacy_version || '') !== String(reqPrivVer))) {
+        document.getElementById('app').innerHTML = `
+          <div class="min-h-screen p-4 pt-safe pb-8 max-w-lg mx-auto animate-fade">
+            <div class="card rounded-[26px] p-5 space-y-4">
+              <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-2xl bg-[#0D9488]/10 text-[#0D9488] flex items-center justify-center shrink-0">${ICONS.shield}</div>
+                <div class="min-w-0">
+                  <div class="text-[10px] font-extrabold uppercase tracking-wider text-[#0D9488]">Primo accesso · Art. 13 GDPR</div>
+                  <h1 class="text-base font-extrabold text-[#1C1C1E] leading-tight">Informativa Privacy e Consensi</h1>
+                </div>
+              </div>
+
+              <div class="max-h-[42vh] overflow-y-auto pr-1 border-y border-black/[0.06] py-3">
+                ${buildPrivacyNoticeSectionsHtml(d.privacyConfig)}
+              </div>
+
+              <div class="space-y-2.5">
+                <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-teal-50/80 border border-teal-200 cursor-pointer">
+                  <input id="privAckBox" type="checkbox" class="w-4 h-4 mt-0.5 accent-[#0D9488] shrink-0" />
+                  <span class="text-xs font-bold text-teal-950 leading-snug">Dichiaro di aver preso visione dell'Informativa sul trattamento dei dati personali e sanitari per il mio percorso riabilitativo. <span class="text-teal-700">(Necessario)</span></span>
+                </label>
+
+                <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-[#F9F9FB] border border-black/[0.08] cursor-pointer">
+                  <input id="privGateVc" type="checkbox" ${p.privacy_consent_videocheck ? 'checked' : ''} class="w-4 h-4 mt-0.5 accent-[#0D9488] shrink-0" />
+                  <span class="text-[11px] text-slate-700 leading-snug"><strong class="text-slate-900">Facoltativo · Video-Check:</strong> acconsento all'invio di brevi video degli esercizi per la valutazione del fisioterapista (con oscuramento automatico del volto).</span>
+                </label>
+
+                <label class="flex items-start gap-2.5 p-3 rounded-2xl bg-[#F9F9FB] border border-black/[0.08] cursor-pointer">
+                  <input id="privGatePush" type="checkbox" ${p.privacy_consent_push ? 'checked' : ''} class="w-4 h-4 mt-0.5 accent-[#0D9488] shrink-0" />
+                  <span class="text-[11px] text-slate-700 leading-snug"><strong class="text-slate-900">Facoltativo · Notifiche Push anonime:</strong> acconsento a poter attivare promemoria e avvisi privi di dati sanitari.</span>
+                </label>
+              </div>
+
+              <button id="privConfirmGateBtn" type="button" onclick="submitPatientPrivacyConsents('privGateVc','privGatePush',false)"
+                class="w-full py-3.5 rounded-2xl bg-[#0D9488] text-white text-sm font-extrabold shadow-sm active:scale-[0.98] transition disabled:opacity-50">
+                Conferma e accedi alla scheda
+              </button>
+              <button type="button" onclick="patientManualLogout()" class="w-full py-2 text-[11px] font-semibold text-[#8E8E93]">Esci</button>
+            </div>
+          </div>`;
+        return;
+      }
 
       let content = '';
       let activePlayVideoUrl = '';
@@ -5659,10 +7130,13 @@
             ${ex.richiedi_videocheck ? `
               <div class="p-3.5 rounded-2xl bg-violet-500/15 border border-violet-400/30">
                 <div class="text-xs font-extrabold text-violet-200 mb-1.5">Video-Check richiesto (8-10s)</div>
-                <label class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-violet-600 text-white text-xs font-bold cursor-pointer active:scale-[0.98]">
-                  ${ICONS.video}<span>Registra e invia</span>
-                  <input type="file" accept="video/*" capture="user" class="hidden" onchange="handlePatientVideoCheckUpload(this, '${esc(ex.id)}')" />
-                </label>
+                ${(p.privacy_consent_videocheck || STATE.previewReturnToAdmin) ? `
+                  <label class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl bg-violet-600 text-white text-xs font-bold cursor-pointer active:scale-[0.98]">
+                    ${ICONS.video}<span>Registra e invia</span>
+                    <input type="file" accept="video/*" capture="user" class="hidden" onchange="handlePatientVideoCheckUpload(this, '${esc(ex.id)}')" />
+                  </label>` : `
+                  <p class="text-[11px] text-violet-200/90 mb-2">Il consenso facoltativo ai Video-Check è spento. Puoi abilitarlo quando vuoi (volto oscurato in automatico).</p>
+                  <button type="button" onclick="openPatientPrivacyModal(false)" class="w-full py-2.5 px-3 rounded-xl bg-white/15 text-white text-xs font-bold active:scale-[0.98]">Abilita Video-Check in Privacy</button>`}
                 <div id="vcUploadStatus" class="text-[11px] font-bold text-violet-300 mt-1.5 text-center"></div>
               </div>` : ''}
 
