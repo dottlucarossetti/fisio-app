@@ -4763,7 +4763,7 @@
                 <p class="text-sm font-bold text-[#1C1C1E] mb-1">Nessun esercizio in Fase ${curFase.numero}</p>
                 <p class="text-xs text-[#8E8E93]">Usa <strong>+ Libreria</strong> per aggiungere più esercizi in 1 tap oppure <strong>Scatta nuovo</strong> per fotografarne uno al volo.</p>
               </div>` : `
-              <div class="grid grid-cols-1 xl:grid-cols-2 gap-2.5 mb-4">
+              <div class="flex flex-col gap-2.5 mb-4">
                 ${activeEx.map((ex, idx) => {
                   const mediaTag = buildThumbTileHtml('stuThumb_' + ex.id, ex, idx + 1, true, window._pendingAdminThumbs);
                   const isDoneToday = Boolean(STATE.shiftCheckedEx[ex.id]);
@@ -4778,12 +4778,12 @@
                           </button>` : ''}
                         ${mediaTag}
                         <div class="flex-1 min-w-0" onclick="openQuickTuneModal('${esc(curFase.id)}', '${esc(ex.id)}')" style="cursor:pointer">
-                          <div class="flex items-center gap-1.5">
-                            <span class="font-bold text-[14px] leading-snug truncate ${isDoneToday ? 'text-[#248A3D]' : 'text-[#1C1C1E]'}">${esc(ex.titolo)}</span>
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="font-bold text-[14px] leading-snug ${isDoneToday ? 'text-[#248A3D]' : 'text-[#1C1C1E]'}">${esc(ex.titolo)}</span>
                             ${exBadge === 'new' ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-[#0D9488] text-white text-[9px] font-extrabold uppercase tracking-wide">Nuovo</span>` : (exBadge === 'updated' ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-[#007AFF]/15 text-[#007AFF] text-[9px] font-extrabold uppercase tracking-wide">Aggiornato</span>` : '')}
                           </div>
-                          <div class="text-[11px] text-[#8E8E93] truncate mt-0.5">${esc(ex.criterio_stop || (ex.modalita === 'tempo' ? `${ex.serie}×${ex.durata_sec}s` : 'A tolleranza'))}</div>
-                          ${ex.cue ? `<div class="text-[10px] text-[#0D9488] truncate mt-0.5">Cue: ${esc(ex.cue)}</div>` : ''}
+                          <div class="text-[11px] text-[#8E8E93] leading-snug mt-0.5">${esc(ex.criterio_stop || (ex.modalita === 'tempo' ? `${ex.serie}×${ex.durata_sec}s` : 'A tolleranza'))}</div>
+                          ${ex.cue ? `<div class="text-[11px] text-[#0D9488] leading-snug mt-0.5">Cue: ${esc(ex.cue)}</div>` : ''}
                           <div class="flex items-center gap-1 flex-wrap mt-1.5">
                             <button type="button" onclick="event.stopPropagation(); openQuickTuneModal('${esc(curFase.id)}','${esc(ex.id)}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F2F2F7] text-[#3C3C43] active:scale-95">
                               ${ex.modalita === 'tempo' ? `${ex.serie}×${ex.durata_sec}s` : modeLabel(ex.modalita)} · Ritocca
@@ -4796,13 +4796,14 @@
                             ${ex.videocheck_url && !ex.videocheck_visto ? `<button type="button" onclick="event.stopPropagation(); openReviewVideoCheckModal('${esc(ex.id)}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-600 text-white">Guarda VC</button>` : ''}
                           </div>
                         </div>
-                        <div class="flex items-center gap-1 shrink-0">
+                        <div class="flex items-center gap-1.5 shrink-0">
                           ${activeEx.length > 1 ? `
                             <div class="flex flex-col">
                               <button type="button" onclick="moveExercise('${esc(curFase.id)}', '${esc(ex.id)}', -1)" ${idx === 0 ? 'disabled' : ''} class="p-0.5 text-[#8E8E93] disabled:opacity-20">${ICONS.up}</button>
                               <button type="button" onclick="moveExercise('${esc(curFase.id)}', '${esc(ex.id)}', 1)" ${idx === activeEx.length - 1 ? 'disabled' : ''} class="p-0.5 text-[#8E8E93] disabled:opacity-20">${ICONS.down}</button>
                             </div>` : ''}
                           <button type="button" onclick="openReplaceExerciseModal('${esc(curFase.id)}', '${esc(ex.id)}')" title="Sostituisci esercizio" class="w-8 h-8 rounded-full bg-[#007AFF]/10 text-[#007AFF] flex items-center justify-center active:scale-95">${ICONS.swap}</button>
+                          <button type="button" onclick="event.stopPropagation(); removeExercise('${esc(curFase.id)}', '${esc(ex.id)}')" title="Togli esercizio dalla seduta" aria-label="Togli esercizio dalla seduta" class="w-8 h-8 rounded-full bg-red-50 text-red-600 hover:bg-red-100 flex items-center justify-center active:scale-95 transition"><svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg></button>
                         </div>
                       </div>
                     </div>`;
@@ -6911,8 +6912,10 @@
     }
 
     function removeExercise(faseId, exId) {
-      if (!confirm('Eliminare questo esercizio da questa fase?')) return;
-      persistScheduleBackground(faseId, getFaseExercises(faseId).filter(e => e.id !== exId), 'Esercizio eliminato');
+      if (!confirm('Togliere questo esercizio dalla seduta?')) return;
+      if (STATE.shiftCheckedEx && STATE.shiftCheckedEx[exId]) delete STATE.shiftCheckedEx[exId];
+      if (STATE.shiftExStatus && STATE.shiftExStatus[exId]) delete STATE.shiftExStatus[exId];
+      persistScheduleBackground(faseId, getFaseExercises(faseId).filter(e => e.id !== exId), 'Esercizio rimosso');
     }
 
     function persistScheduleBackground(faseId, list, successMsg) {
