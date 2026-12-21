@@ -3430,8 +3430,11 @@
       restoreShiftDraftOverlay();
 
       const inStudio = STATE.patients.filter(p => p.stato === 'in_studio');
-      if (!STATE.selectedPatientId || !STATE.patients.some(p => p.id === STATE.selectedPatientId)) {
-        STATE.selectedPatientId = inStudio[0] ? inStudio[0].id : (STATE.patients.find(p => p.stato === 'attivo')?.id || STATE.patients[0]?.id || null);
+      if (STATE.selectedPatientId && !STATE.patients.some(p => p.id === STATE.selectedPatientId)) {
+        STATE.selectedPatientId = null;
+      }
+      if (!STATE.selectedPatientId && inStudio.length > 0) {
+        STATE.selectedPatientId = inStudio[0].id;
       }
       if (STATE.selectedPatientId) ensureSelectionsForPatient(STATE.selectedPatientId);
     }
@@ -3817,7 +3820,26 @@
       }
     }
 
-    function switchTab(tab) { STATE.activeTab = tab; render(); }
+    function closeOutOfRoomPatientView() {
+      const nextRoom = STATE.patients.find(p => p.stato === 'in_studio') || null;
+      STATE.selectedPatientId = nextRoom ? nextRoom.id : null;
+      STATE.selectedPercorsoId = null;
+      STATE.selectedFaseId = null;
+      if (nextRoom) ensureSelectionsForPatient(nextRoom.id);
+      render();
+    }
+
+    function switchTab(tab) {
+      if (tab === 'studio' && STATE.activeTab === 'studio') {
+        const cur = STATE.patients.find(p => p.id === STATE.selectedPatientId);
+        if (cur && cur.stato !== 'in_studio') {
+          closeOutOfRoomPatientView();
+          return;
+        }
+      }
+      STATE.activeTab = tab;
+      render();
+    }
 
     /* ===========================
        PANNELLO DESTRO DESKTOP & CASSETTO SCATTI IPHONE -> PC (v5.8)
@@ -4682,7 +4704,10 @@
             ${selected.stato !== 'in_studio' ? `
               <div class="mt-2.5 pt-2.5 border-t border-black/[0.06] flex items-center justify-between gap-2">
                 <span class="text-[11px] text-[#8E8E93]">Questo paziente non è nel turno in sala.</span>
-                <button type="button" onclick="${selected.stato === 'non_attivo' ? `openReactivatePatientModal('${esc(selected.id)}','in_studio')` : `openSingleInRoomFast('${esc(selected.id)}')`}" class="px-3 py-1 rounded-full bg-[#0D9488] text-white text-[11px] font-bold">Metti in sala</button>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="closeOutOfRoomPatientView()" class="px-3 py-1 rounded-full bg-[#F2F2F7] text-[#3C3C43] text-[11px] font-bold active:scale-95 transition">${inRoom.length > 0 ? 'Torna al turno' : 'Chiudi'}</button>
+                  <button type="button" onclick="${selected.stato === 'non_attivo' ? `openReactivatePatientModal('${esc(selected.id)}','in_studio')` : `openSingleInRoomFast('${esc(selected.id)}')`}" class="px-3 py-1 rounded-full bg-[#0D9488] text-white text-[11px] font-bold active:scale-95 transition">Metti in sala</button>
+                </div>
               </div>` : ''}
 
             ${unseenChecks.length > 0 ? `
