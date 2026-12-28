@@ -23,12 +23,14 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <title>Dott. Luca Rossetti - Fisioterapista</title>
+  <link rel="preconnect" href="https://script.google.com" crossorigin />
+  <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" /></noscript>
   <script src="./config.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
   <style>
     :root {
@@ -341,6 +343,7 @@
     const STORAGE_LEGACY_ADMIN_KEY = 'studio_rossetti_admin_pin_v2';
     const STORAGE_ADMIN_SESSION_KEY = 'studio_rossetti_admin_sess_v52';
     const STORAGE_PAT_SESSION_KEY = 'studio_rossetti_pat_sess_v52';
+    const STORAGE_PAT_CACHE_KEY = 'studio_rossetti_pat_cache_v59';
     const STORAGE_SHIFT_DRAFT_KEY = 'studio_rossetti_shift_draft_v54';
     const STORAGE_ADMIN_CACHE_KEY = 'studio_rossetti_admin_cache_v59';
     const STORAGE_SYNC_QUEUE_KEY = 'studio_rossetti_sync_queue_v59';
@@ -716,8 +719,43 @@
       }));
     }
 
+    function savePatientLocalCache(token, data) {
+      if (!token || !data || STATE.previewReturnToAdmin) return;
+      try {
+        safeStorageSet(STORAGE_PAT_CACHE_KEY, JSON.stringify({
+          savedAt: Date.now(),
+          token: String(token),
+          data: data
+        }));
+      } catch (e) {}
+    }
+
+    function loadPatientLocalCache(token) {
+      if (!token) return null;
+      const raw = safeStorageGet(STORAGE_PAT_CACHE_KEY);
+      if (!raw) return null;
+      try {
+        const obj = JSON.parse(raw);
+        if (!obj || !obj.savedAt || obj.token !== String(token) || !obj.data) return null;
+        if ((Date.now() - obj.savedAt) > 14 * 86400 * 1000) return null;
+        return obj.data;
+      } catch (e) { return null; }
+    }
+
+    function clearPatientLocalCache() {
+      safeStorageRemove(STORAGE_PAT_CACHE_KEY);
+    }
+
+    function setPatientDataAndCache(data) {
+      STATE.patientData = data;
+      if (data && STATE.patientToken && !STATE.previewReturnToAdmin) {
+        savePatientLocalCache(STATE.patientToken, data);
+      }
+    }
+
     function clearPatientSession() {
       safeStorageRemove(STORAGE_PAT_SESSION_KEY);
+      clearPatientLocalCache();
     }
 
     function stripErrorPrefix(msg) {
@@ -910,35 +948,112 @@
 
     function loadPatientPublicMetaAndGate(token) {
       STATE.patientToken = token;
-      renderLoading('Apertura del tuo percorso...');
+      STATE.patientPublicMeta = null;
+      STATE.pinEntry = '';
+      STATE.mode = 'patient_gate';
+      // Mostra subito il tastierino PIN (0 ms) senza attendere Apps Script
+      render();
       gasRun()
         .withSuccessHandler(meta => {
+          if (STATE.patientToken !== token) return;
           STATE.patientPublicMeta = meta;
           STATE.studioName = meta.studioName || INITIAL_STUDIO_NAME;
           if (meta.onesignalAppId) initOneSignalSdk(meta.onesignalAppId);
+          if (STATE.mode !== 'patient_gate') return;
           if (meta.blocked) {
             clearPatientSession();
             STATE.patientAccessError = { kind: 'blocked', msg: 'Accesso al percorso non attivo. Contatta lo studio per informazioni.' };
             STATE.mode = 'patient_blocked';
-          } else {
-            STATE.mode = 'patient_gate';
+            render();
+            return;
           }
-          render();
+          if (meta.exists === false) {
+            render();
+            return;
+          }
+          // Aggiorna intestazione sul posto senza disturbare eventuali cifre già digitate
+          const stEl = document.getElementById('patGateStudio');
+          const tiEl = document.getElementById('patGateTitle');
+          const prEl = document.getElementById('patGatePrompt');
+          if (stEl) stEl.textContent = STATE.studioName;
+          if (tiEl) tiEl.textContent = 'Ciao' + (meta.firstName ? ' ' + meta.firstName : '');
+          if (prEl) prEl.innerHTML = meta.pinCustom
+            ? 'Digita il tuo <strong>PIN personale</strong> (6 cifre)'
+            : 'Digita la tua data di nascita (<strong>ggmmaa</strong>)';
         })
-        .withFailureHandler(err => showToast(err.message, true))
+        .withFailureHandler(() => {})
         .apiGetPatientPublicMeta(token);
     }
 
     function resumeSavedPatientSession(savedPat, fallbackToQrGate) {
+      const cachedData = loadPatientLocalCache(savedPat.token);
+      if (cachedData) {
+        // Apertura ISTANTANEA da cache locale + aggiornamento silenzioso in background
+        STATE.patientToken = savedPat.token;
+        STATE.patientPin = cachedData.sessionToken || savedPat.sessionToken;
+        STATE.patientData = cachedData;
+        STATE.studioName = cachedData.studioName || INITIAL_STUDIO_NAME;
+        STATE.session = null;
+        STATE.patientAccessError = null;
+        if (cachedData.onesignalAppId) initOneSignalSdk(cachedData.onesignalAppId);
+        if (cachedData.patient && cachedData.patient.id) oneSignalIdentify(cachedData.patient.id);
+        STATE.mode = 'patient';
+        render();
+
+        setSyncing(1);
+        gasRun()
+          .withSuccessHandler(data => {
+            setSyncing(-1);
+            if (STATE.mode !== 'patient' || STATE.previewReturnToAdmin || STATE.patientToken !== savedPat.token) return;
+            STATE.patientPin = data.sessionToken || savedPat.sessionToken;
+            if (data.sessionToken) savePatientSession(savedPat.token, data.sessionToken);
+            STATE.studioName = data.studioName || INITIAL_STUDIO_NAME;
+            setPatientDataAndCache(data);
+            if (data.onesignalAppId) initOneSignalSdk(data.onesignalAppId);
+            if (data.patient && data.patient.id) oneSignalIdentify(data.patient.id);
+            if (!STATE.session) safeReconcileRender();
+          })
+          .withFailureHandler(err => {
+            setSyncing(-1);
+            const raw = (err && err.rawMessage) || (err && err.message) || '';
+            const isAuthErr = raw.startsWith('BLOCKED:') || raw.startsWith('SESSION_EXPIRED:') || raw.startsWith('SESSION_INVALID:');
+            if (!isAuthErr) return; // Offline o errore temporaneo: mantieni la scheda in cache
+            stopAllTimers(); stopSpeech(); releaseWakeLock();
+            clearPatientSession();
+            oneSignalLogout();
+            STATE.session = null;
+            STATE.patientPin = '';
+            STATE.patientData = null;
+            if (raw.startsWith('BLOCKED:')) {
+              STATE.patientAccessError = { kind: 'blocked', msg: stripErrorPrefix(raw) };
+              STATE.mode = 'patient_blocked';
+              render();
+              return;
+            }
+            if (fallbackToQrGate && INITIAL_TOKEN) {
+              loadPatientPublicMetaAndGate(INITIAL_TOKEN);
+              return;
+            }
+            STATE.patientAccessError = {
+              kind: 'expired',
+              msg: stripErrorPrefix(raw) || 'Sessione scaduta. Inquadra nuovamente il QR ricevuto in studio.'
+            };
+            STATE.mode = 'patient_blocked';
+            render();
+          })
+          .apiPatientSessionResume(savedPat.token, savedPat.sessionToken);
+        return;
+      }
+
       renderLoading('Apertura del tuo percorso...');
       gasRun()
         .withSuccessHandler(data => {
           STATE.patientToken = savedPat.token;
           STATE.patientPin = data.sessionToken || savedPat.sessionToken;
-          STATE.patientData = data;
           STATE.studioName = data.studioName || INITIAL_STUDIO_NAME;
           STATE.session = null;
           STATE.patientAccessError = null;
+          setPatientDataAndCache(data);
           if (data.onesignalAppId) initOneSignalSdk(data.onesignalAppId);
           if (data.patient && data.patient.id) oneSignalIdentify(data.patient.id);
           STATE.mode = 'patient';
@@ -2069,7 +2184,7 @@
         setSyncing(1);
         gasRun()
           .withSuccessHandler(updated => {
-            setSyncing(-1); STATE.patientData = updated; closeModal(); render();
+            setSyncing(-1); setPatientDataAndCache(updated); closeModal(); render();
             showToast(finalEnabled ? `Push attivate per le ${timeVal} ✓` : 'Notifiche push disattivate');
           })
           .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
@@ -2110,10 +2225,121 @@
        PLAYER NATIVO PULITO (VIDEO LOOP + FOTO NITIDE)
        =========================== */
 
-    function base64ToBlobUrl(base64, mimeType) {
+    const MEDIA_PERSISTENT_CACHE_NAME = 'fisio-media-cache-v1';
+    const MEDIA_FETCH_PROMISES = {};
+    const DRIVE_MEDIA_QUEUE = [];
+    let DRIVE_MEDIA_ACTIVE = 0;
+    const DRIVE_MEDIA_MAX_CONCURRENT = 2;
+
+    function base64ToBlob(base64, mimeType) {
       const bin = atob(base64), len = bin.length, bytes = new Uint8Array(len);
       for (let i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
-      return URL.createObjectURL(new Blob([bytes], { type: mimeType || 'video/mp4' }));
+      return new Blob([bytes], { type: mimeType || 'video/mp4' });
+    }
+
+    function base64ToBlobUrl(base64, mimeType) {
+      return URL.createObjectURL(base64ToBlob(base64, mimeType));
+    }
+
+    function getPersistentMediaCacheKey(url) {
+      try {
+        return new URL('./__media_cache__?u=' + encodeURIComponent(String(url)), window.location.href).href;
+      } catch (e) {
+        return '';
+      }
+    }
+
+    async function readPersistentMediaCache(url) {
+      if (typeof caches === 'undefined' || !url) return null;
+      const key = getPersistentMediaCacheKey(url);
+      if (!key) return null;
+      try {
+        const cache = await caches.open(MEDIA_PERSISTENT_CACHE_NAME);
+        const resp = await cache.match(key);
+        if (!resp) return null;
+        const blob = await resp.blob();
+        if (!blob || blob.size === 0) return null;
+        const mediaKind = resp.headers.get('X-Media-Kind') || (String(blob.type || '').startsWith('image/') ? 'image' : 'video');
+        const entry = { blobUrl: URL.createObjectURL(blob), mediaKind: mediaKind };
+        MEDIA_BLOB_CACHE[url] = entry;
+        return entry;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function writePersistentMediaCache(url, blob, mediaKind) {
+      if (typeof caches === 'undefined' || !url || !blob) return;
+      // Limita cache persistente ai file fino a 8 MB per non saturare la quota iOS
+      if (blob.size > 8 * 1024 * 1024) return;
+      const key = getPersistentMediaCacheKey(url);
+      if (!key) return;
+      try {
+        const cache = await caches.open(MEDIA_PERSISTENT_CACHE_NAME);
+        const headers = new Headers({
+          'Content-Type': blob.type || (mediaKind === 'image' ? 'image/jpeg' : 'video/mp4'),
+          'X-Media-Kind': mediaKind || 'image'
+        });
+        await cache.put(key, new Response(blob, { headers }));
+      } catch (e) {}
+    }
+
+    function pumpDriveMediaQueue() {
+      while (DRIVE_MEDIA_ACTIVE < DRIVE_MEDIA_MAX_CONCURRENT && DRIVE_MEDIA_QUEUE.length > 0) {
+        const task = DRIVE_MEDIA_QUEUE.shift();
+        DRIVE_MEDIA_ACTIVE++;
+        task().finally(() => {
+          DRIVE_MEDIA_ACTIVE = Math.max(0, DRIVE_MEDIA_ACTIVE - 1);
+          pumpDriveMediaQueue();
+        });
+      }
+    }
+
+    function fetchDriveMediaUnified(url, isAdmin, highPriority) {
+      if (!url || !isDriveVideoUrl(url)) return Promise.resolve('FALLBACK');
+      const existing = MEDIA_BLOB_CACHE[url];
+      if (existing) return Promise.resolve(existing);
+      if (MEDIA_FETCH_PROMISES[url]) return MEDIA_FETCH_PROMISES[url];
+
+      const p = (async () => {
+        // 1. Prima controlla la cache persistente sul telefono (0 chiamate di rete!)
+        const fromDisk = await readPersistentMediaCache(url);
+        if (fromDisk) return fromDisk;
+
+        // 2. Altrimenti scarica da Apps Script con coda throttled (max 2 in parallelo)
+        return await new Promise(resolve => {
+          const runTask = () => new Promise(doneTask => {
+            const finish = (val) => { doneTask(); resolve(val); };
+            const onDone = (res) => {
+              if (res && res.ok && res.base64) {
+                const mime = res.mimeType || 'image/jpeg';
+                const kind = res.mediaKind || (String(mime).startsWith('image/') ? 'image' : 'video');
+                const blob = base64ToBlob(res.base64, mime);
+                const entry = { blobUrl: URL.createObjectURL(blob), mediaKind: kind };
+                MEDIA_BLOB_CACHE[url] = entry;
+                writePersistentMediaCache(url, blob, kind);
+                finish(entry);
+              } else {
+                MEDIA_BLOB_CACHE[url] = 'FALLBACK';
+                finish('FALLBACK');
+              }
+            };
+            const onFail = () => { finish('FALLBACK'); };
+            if (isAdmin || STATE.previewReturnToAdmin) {
+              gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataAdmin(STATE.adminPin, url);
+            } else {
+              gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, url);
+            }
+          });
+          if (highPriority) DRIVE_MEDIA_QUEUE.unshift(runTask);
+          else DRIVE_MEDIA_QUEUE.push(runTask);
+          pumpDriveMediaQueue();
+        });
+      })();
+
+      MEDIA_FETCH_PROMISES[url] = p;
+      p.finally(() => { delete MEDIA_FETCH_PROMISES[url]; });
+      return p;
     }
 
     function toggleNativeVideoPlay(vidId) {
@@ -2147,7 +2373,7 @@
 
     function buildNativeImageMarkup(blobUrl, compact) {
       const hCls = compact ? 'max-h-[250px]' : 'max-h-[460px]';
-      return `<img src="${blobUrl}" alt="Esercizio" class="w-full ${hCls} object-contain block mx-auto" />`;
+      return `<img src="${blobUrl}" alt="Esercizio" decoding="async" class="w-full ${hCls} object-contain block mx-auto" />`;
     }
 
     function buildNativeVideoMarkup(blobUrl, vidId, compact) {
@@ -2211,23 +2437,13 @@
       if (!el || el.dataset.url !== url) return;
       const cached = MEDIA_BLOB_CACHE[url];
       if (cached && cached !== 'FALLBACK') { if (cached.mediaKind !== 'image') tryAutoplayNative(slotId + '_vid'); return; }
-      if (cached === 'FALLBACK' || !isDriveVideoUrl(url) || MEDIA_FETCH_INFLIGHT[url]) return;
+      if (cached === 'FALLBACK' || !isDriveVideoUrl(url)) return;
 
-      MEDIA_FETCH_INFLIGHT[url] = true;
-      const onDone = (res) => {
-        delete MEDIA_FETCH_INFLIGHT[url];
-        if (res && res.ok && res.base64) {
-          MEDIA_BLOB_CACHE[url] = {
-            blobUrl: base64ToBlobUrl(res.base64, res.mimeType),
-            mediaKind: res.mediaKind || (String(res.mimeType || '').startsWith('image/') ? 'image' : 'video')
-          };
-        } else MEDIA_BLOB_CACHE[url] = 'FALLBACK';
-
+      fetchDriveMediaUnified(url, isAdmin, true).then(val => {
         const target = document.getElementById(slotId);
         if (!target || target.dataset.url !== url) return;
         const isVert = target.dataset.vert === '1';
-        const val = MEDIA_BLOB_CACHE[url];
-        if (val !== 'FALLBACK') {
+        if (val && val !== 'FALLBACK') {
           const isImg = val.mediaKind === 'image';
           target.className = getMediaBoxClass(isVert, compact, isImg);
           if (isImg) target.innerHTML = buildNativeImageMarkup(val.blobUrl, compact);
@@ -2237,18 +2453,7 @@
           target.className = getMediaBoxClass(isVert, compact, false);
           target.innerHTML = embed ? `<iframe src="${esc(embed)}" class="w-full h-full border-0" allow="autoplay; fullscreen" allowfullscreen></iframe>` : '';
         }
-      };
-      const onFail = () => {
-        delete MEDIA_FETCH_INFLIGHT[url];
-        MEDIA_BLOB_CACHE[url] = 'FALLBACK';
-        const target = document.getElementById(slotId);
-        if (!target || target.dataset.url !== url) return;
-        const embed = toEmbedUrl(url);
-        target.innerHTML = embed ? `<iframe src="${esc(embed)}" class="w-full h-full border-0" allow="autoplay; fullscreen" allowfullscreen></iframe>` : '';
-      };
-
-      if (isAdmin || STATE.previewReturnToAdmin) gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataAdmin(STATE.adminPin, url);
-      else gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, url);
+      });
     }
 
     /* ===========================
@@ -2536,9 +2741,13 @@
         return `<div id="${slotId}" data-thumb-url="${esc(info.url)}" class="relative w-12 h-12 rounded-2xl overflow-hidden bg-slate-900 border border-teal-400/60 shrink-0">${imgTag}<div class="absolute inset-0 bg-black/25 flex items-center justify-center"><span class="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></span></div></div>`;
       }
       if (info && info.kind === 'image') {
+        // Immagini statiche (es. ./assets/esercizi/lib_001.jpg su GitHub Pages): rendering immediato senza Apps Script!
+        if (!isDriveVideoUrl(info.url)) {
+          return `<div id="${slotId}" data-thumb-url="${esc(info.url)}" class="w-12 h-12 rounded-2xl overflow-hidden bg-[#F2F2F7] border border-black/[0.06] shrink-0"><img src="${esc(info.url)}" alt="" loading="lazy" decoding="async" class="w-full h-full object-cover" /></div>`;
+        }
         const cached = MEDIA_BLOB_CACHE[info.url];
         if (cached && cached !== 'FALLBACK' && cached.blobUrl) {
-          return `<div id="${slotId}" data-thumb-url="${esc(info.url)}" class="w-12 h-12 rounded-2xl overflow-hidden bg-[#F2F2F7] border border-black/[0.06] shrink-0"><img src="${cached.blobUrl}" alt="" class="w-full h-full object-cover" /></div>`;
+          return `<div id="${slotId}" data-thumb-url="${esc(info.url)}" class="w-12 h-12 rounded-2xl overflow-hidden bg-[#F2F2F7] border border-black/[0.06] shrink-0"><img src="${cached.blobUrl}" alt="" decoding="async" class="w-full h-full object-cover" /></div>`;
         }
         if (pendingThumbsArr) pendingThumbsArr.push({ id: slotId, url: info.url, isAdmin: Boolean(isAdmin) });
         return `<div id="${slotId}" data-thumb-url="${esc(info.url)}" class="w-12 h-12 rounded-2xl overflow-hidden bg-sky-50 border border-sky-200/70 text-sky-600 flex items-center justify-center shrink-0">${ICONS.camera}</div>`;
@@ -2562,33 +2771,21 @@
           const el = document.getElementById(item.id);
           if (el && el.dataset.thumbUrl === url) {
             el.className = 'w-12 h-12 rounded-2xl overflow-hidden bg-[#F2F2F7] border border-black/[0.06] shrink-0';
-            el.innerHTML = `<img src="${cached.blobUrl}" alt="" class="w-full h-full object-cover" />`;
+            el.innerHTML = `<img src="${cached.blobUrl}" alt="" decoding="async" class="w-full h-full object-cover" />`;
           }
           return;
         }
-        if (cached === 'FALLBACK' || MEDIA_FETCH_INFLIGHT[url]) return;
-        MEDIA_FETCH_INFLIGHT[url] = true;
-        const onDone = (res) => {
-          delete MEDIA_FETCH_INFLIGHT[url];
-          if (res && res.ok && res.base64) {
-            const blobUrl = base64ToBlobUrl(res.base64, res.mimeType || 'image/jpeg');
-            MEDIA_BLOB_CACHE[url] = { blobUrl, mediaKind: res.mediaKind || 'image' };
+        if (cached === 'FALLBACK') return;
+        fetchDriveMediaUnified(url, item.isAdmin, false).then(val => {
+          if (val && val !== 'FALLBACK' && val.blobUrl) {
             document.querySelectorAll('[data-thumb-url]').forEach(node => {
               if (node.dataset.thumbUrl === url) {
                 node.className = 'w-12 h-12 rounded-2xl overflow-hidden bg-[#F2F2F7] border border-black/[0.06] shrink-0';
-                node.innerHTML = `<img src="${blobUrl}" alt="" class="w-full h-full object-cover" />`;
+                node.innerHTML = `<img src="${val.blobUrl}" alt="" decoding="async" class="w-full h-full object-cover" />`;
               }
             });
-          } else {
-            MEDIA_BLOB_CACHE[url] = 'FALLBACK';
           }
-        };
-        const onFail = () => { delete MEDIA_FETCH_INFLIGHT[url]; };
-        if (item.isAdmin || STATE.previewReturnToAdmin) {
-          gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataAdmin(STATE.adminPin, url);
-        } else {
-          gasRun().withSuccessHandler(onDone).withFailureHandler(onFail).apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, url);
-        }
+        });
       });
     }
 
@@ -3135,24 +3332,13 @@
       if (!ex) return;
       const list = (ex.media && ex.media.length) ? ex.media : (ex.video_url ? [{ url: ex.video_url, type: ex.video_type }] : []);
       list.forEach(m => {
-        if (!m || !m.url || isPendingVideo(m.url) || !isDriveVideoUrl(m.url)) return;
-        if (MEDIA_BLOB_CACHE[m.url] || MEDIA_FETCH_INFLIGHT[m.url]) return;
-        MEDIA_FETCH_INFLIGHT[m.url] = true;
-        const onPreloadDone = (res) => {
-          delete MEDIA_FETCH_INFLIGHT[m.url];
-          if (res && res.ok && res.base64) {
-            MEDIA_BLOB_CACHE[m.url] = {
-              blobUrl: base64ToBlobUrl(res.base64, res.mimeType),
-              mediaKind: res.mediaKind || (String(res.mimeType || '').startsWith('image/') ? 'image' : 'video')
-            };
-          }
-        };
-        const onPreloadFail = () => { delete MEDIA_FETCH_INFLIGHT[m.url]; };
-        if (STATE.previewReturnToAdmin) {
-          gasRun().withSuccessHandler(onPreloadDone).withFailureHandler(onPreloadFail).apiGetVideoDataAdmin(STATE.adminPin, m.url);
-        } else {
-          gasRun().withSuccessHandler(onPreloadDone).withFailureHandler(onPreloadFail).apiGetVideoDataPatient(STATE.patientToken, STATE.patientPin, m.url);
+        if (!m || !m.url || isPendingVideo(m.url)) return;
+        if (!isDriveVideoUrl(m.url)) {
+          if (isImageType(m.type, m.url)) { const preImg = new Image(); preImg.src = m.url; }
+          return;
         }
+        if (MEDIA_BLOB_CACHE[m.url]) return;
+        fetchDriveMediaUnified(m.url, false, false);
       });
     }
 
@@ -3309,7 +3495,7 @@
       reader.onload = function() {
         const base64 = String(reader.result).split(',')[1];
         gasRun()
-          .withSuccessHandler(updated => { STATE.patientData = updated; render(); showToast('Video-check inviato!'); })
+          .withSuccessHandler(updated => { setPatientDataAndCache(updated); render(); showToast('Video-check inviato!'); })
           .withFailureHandler(err => { if (st) st.textContent = ''; showToast('Errore invio: ' + err.message, true); })
           .apiUploadPatientVideoCheck(STATE.patientToken, STATE.patientPin, exId, file.name || 'videocheck.mov', file.type || 'video/mp4', base64, true);
       };
@@ -7074,7 +7260,7 @@
       } else {
         setSyncing(1);
         gasRun()
-          .withSuccessHandler(updated => { setSyncing(-1); STATE.patientData = updated; render(); showToast('Progresso aggiornato!'); })
+          .withSuccessHandler(updated => { setSyncing(-1); setPatientDataAndCache(updated); render(); showToast('Progresso aggiornato!'); })
           .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
           .apiAddBenchmarkLogPatient(STATE.patientToken, STATE.patientPin, percorsoId, { benchmark_id: bmId, valore: val, sintomi: sym });
       }
@@ -8212,7 +8398,29 @@
             </div>
           </div>
         </div>`);
-      new QRCode(document.getElementById('qrTarget'), { text: link, width: 192, height: 192 });
+      const drawQr = () => {
+        const el = document.getElementById('qrTarget');
+        if (!el || typeof QRCode === 'undefined') return;
+        el.innerHTML = '';
+        new QRCode(el, { text: link, width: 192, height: 192 });
+      };
+      if (typeof QRCode !== 'undefined') {
+        drawQr();
+      } else {
+        const el = document.getElementById('qrTarget');
+        if (el) el.innerHTML = '<div class="w-[192px] h-[192px] flex items-center justify-center text-xs text-slate-400">Generazione QR...</div>';
+        let sc = document.getElementById('qrcodeLazyScript');
+        if (!sc) {
+          sc = document.createElement('script');
+          sc.id = 'qrcodeLazyScript';
+          sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+          sc.onload = drawQr;
+          sc.onerror = () => showToast('Impossibile caricare generatore QR', true);
+          document.head.appendChild(sc);
+        } else {
+          sc.addEventListener('load', drawQr, { once: true });
+        }
+      }
     }
 
     /* ===========================
@@ -8278,9 +8486,9 @@
       document.getElementById('app').innerHTML = `
         <div class="min-h-screen flex flex-col justify-between px-6 pt-safe pb-safe max-w-sm mx-auto animate-fade">
           <div class="text-center pt-10">
-            <div class="inline-block px-3 py-1 rounded-full bg-[#0D9488]/10 text-[#0D9488] text-[11px] font-bold mb-3">${esc(STATE.studioName)}</div>
-            <h1 class="text-[28px] font-extrabold tracking-tight text-[#1C1C1E]">Ciao${meta && meta.firstName ? ' ' + esc(meta.firstName) : ''}</h1>
-            <p class="text-xs text-[#8E8E93] mt-1">${pinPrompt}</p>
+            <div id="patGateStudio" class="inline-block px-3 py-1 rounded-full bg-[#0D9488]/10 text-[#0D9488] text-[11px] font-bold mb-3">${esc(STATE.studioName)}</div>
+            <h1 id="patGateTitle" class="text-[28px] font-extrabold tracking-tight text-[#1C1C1E]">Ciao${meta && meta.firstName ? ' ' + esc(meta.firstName) : ''}</h1>
+            <p id="patGatePrompt" class="text-xs text-[#8E8E93] mt-1">${pinPrompt}</p>
             <div class="flex justify-center gap-3.5 my-8">${[0,1,2,3,4,5].map(i => `<div class="w-3.5 h-3.5 rounded-full transition-all duration-150 ${i < len ? 'bg-[#0D9488] scale-110' : 'border-2 border-[#C7C7CC] bg-transparent'}"></div>`).join('')}</div>
             <p class="text-[11px] text-[#8E8E93]">Dopo il primo accesso resterai connesso su questo telefono.</p>
           </div>
@@ -8304,10 +8512,10 @@
             const cred = data.sessionToken || attempt;
             STATE.pinEntry = '';
             STATE.patientPin = cred;
-            STATE.patientData = data;
             STATE.mode = 'patient';
             STATE.session = null;
             if (data.sessionToken) savePatientSession(STATE.patientToken, data.sessionToken);
+            setPatientDataAndCache(data);
             if (data.onesignalAppId) initOneSignalSdk(data.onesignalAppId);
             if (data.patient && data.patient.id) oneSignalIdentify(data.patient.id);
             render();
@@ -8479,7 +8687,7 @@
       gasRun()
         .withSuccessHandler(updated => {
           setSyncing(-1);
-          STATE.patientData = updated;
+          setPatientDataAndCache(updated);
           if (isFromModal) closeModal();
           render();
           showToast('Preferenze privacy salvate ✓');
@@ -8508,7 +8716,7 @@
       gasRun()
         .withSuccessHandler(data => {
           setSyncing(-1);
-          STATE.patientData = data;
+          setPatientDataAndCache(data);
           if (data.sessionToken) {
             STATE.patientPin = data.sessionToken;
             savePatientSession(STATE.patientToken, data.sessionToken);
@@ -9312,6 +9520,7 @@
       if (!prc || !prc.exercises || !prc.exercises.length) return;
       const list = isMini ? prc.exercises.slice(0, 1) : prc.exercises.slice();
       requestWakeLock(); STATE.lastCompletedSummary = null;
+      if (list[0]) preloadExerciseMedia(list[0]);
       STATE.session = {
         step: 'pre', isMini: Boolean(isMini), list: list,
         percorsoId: prc.id,
@@ -9430,14 +9639,42 @@
         return;
       }
 
-      renderLoading('Salvataggio sessione...');
+      // Aggiornamento ottimistico immediato (0 ms) + salvataggio in background
+      const curPrc = getCurrentPatientPercorso();
+      if (curPrc && curPrc.id === s.percorsoId) {
+        const optLog = {
+          id: 'tmp_log_' + Date.now(),
+          date_iso: new Date().toISOString(),
+          percorso_id: s.percorsoId,
+          fase_id: s.faseId,
+          pre_pain: payload.pre_pain,
+          post_pain: payload.post_pain,
+          duration_sec: durationSec,
+          volume_percepito: payload.volume_percepito,
+          modalita_sessione: payload.modalita_sessione,
+          note: payload.note,
+          exercises: payload.exercises,
+          has_red: (payload.exercises || []).some(e => e.outcome === 'red')
+        };
+        curPrc.recentLogs = [optLog, ...(curPrc.recentLogs || [])];
+        curPrc.weeklyCount = (Number(curPrc.weeklyCount) || 0) + 1;
+        setPatientDataAndCache(STATE.patientData);
+      }
+      STATE.session = null;
+      STATE.lastCompletedSummary = { percorsoId: s.percorsoId, prePain: payload.pre_pain, postPain: payload.post_pain, durationSec, volume: payload.volume_percepito, isMini: s.isMini, isDemo: false };
+      render();
+
+      setSyncing(1);
       gasRun()
         .withSuccessHandler(updated => {
-          STATE.patientData = updated; STATE.session = null;
-          STATE.lastCompletedSummary = { percorsoId: s.percorsoId, prePain: payload.pre_pain, postPain: payload.post_pain, durationSec, volume: payload.volume_percepito, isMini: s.isMini, isDemo: false };
-          render();
+          setSyncing(-1);
+          setPatientDataAndCache(updated);
+          if (!STATE.session) safeReconcileRender();
         })
-        .withFailureHandler(err => { render(); showToast(err.message, true); })
+        .withFailureHandler(err => {
+          setSyncing(-1);
+          showToast('Errore salvataggio sessione: ' + err.message, true);
+        })
         .apiSaveSessionLog(STATE.patientToken, STATE.patientPin, payload);
     }
 
@@ -9448,7 +9685,7 @@
       if (STATE.previewReturnToAdmin) { showToast('Modalità prova: check-in simulato'); return; }
       setSyncing(1);
       gasRun()
-        .withSuccessHandler(updated => { setSyncing(-1); STATE.patientData = updated; render(); showToast('Risposta salvata!'); })
+        .withSuccessHandler(updated => { setSyncing(-1); setPatientDataAndCache(updated); render(); showToast('Risposta salvata!'); })
         .withFailureHandler(err => { setSyncing(-1); showToast(err.message, true); })
         .apiSaveCheckin24h(STATE.patientToken, STATE.patientPin, logId, status);
     }
