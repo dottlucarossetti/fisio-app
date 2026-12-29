@@ -3419,22 +3419,27 @@
       return new Promise(resolve => {
         let done = false;
         let capturedDur = 0;
+        let pollId = null;
         const url = URL.createObjectURL(file);
         const video = document.createElement('video');
         video.muted = true;
         video.defaultMuted = true;
         video.playsInline = true;
+        video.autoplay = true;
         video.preload = 'auto';
         video.setAttribute('muted', '');
         video.setAttribute('playsinline', '');
         video.setAttribute('webkit-playsinline', '');
-        video.style.cssText = 'position:fixed;left:-9999px;top:0;width:160px;height:160px;opacity:0.01;pointer-events:none;';
+        video.setAttribute('autoplay', '');
+        // Su iOS Safari il video DEVE essere dentro il viewport visibile (non left:-9999px) altrimenti WebKit non decodifica i frame
+        video.style.cssText = 'position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:0.01;pointer-events:none;z-index:9999;';
         try { document.body.appendChild(video); } catch (e) {}
 
         const finish = (thumbUrl) => {
           if (done) return;
           done = true;
           clearTimeout(timer);
+          if (pollId) clearInterval(pollId);
           if (!capturedDur && video.duration && isFinite(video.duration)) {
             capturedDur = Math.max(1, Math.round(video.duration));
           }
@@ -3444,7 +3449,7 @@
           resolve({ thumb: thumbUrl || '', durationSec: capturedDur });
         };
 
-        const timer = setTimeout(() => finish(''), 6000);
+        const timer = setTimeout(() => finish(''), 7000);
 
         const tryCapture = () => {
           if (done) return false;
@@ -3460,7 +3465,8 @@
             const ch = Math.max(1, Math.round(vh * scale));
             const canvas = document.createElement('canvas');
             canvas.width = cw; canvas.height = ch;
-            canvas.getContext('2d').drawImage(video, 0, 0, cw, ch);
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(video, 0, 0, cw, ch);
             const dataUrl = canvas.toDataURL('image/jpeg', 0.62);
             if (dataUrl && dataUrl.length > 200 && dataUrl.length < 22000) {
               finish(dataUrl);
@@ -3478,16 +3484,16 @@
             const p = video.play();
             if (p && p.catch) p.catch(() => {});
           } catch (e) {}
-          try {
-            const targetT = (video.duration && isFinite(video.duration)) ? Math.min(0.15, video.duration / 4) : 0.1;
-            video.currentTime = targetT;
-          } catch (e) {}
         };
-        video.onloadeddata = () => { setTimeout(() => tryCapture(), 80); };
+        video.oncanplay = () => { tryCapture(); };
+        video.onloadeddata = () => { tryCapture(); };
         video.onseeked = () => { tryCapture(); };
         video.ontimeupdate = () => { tryCapture(); };
         video.onerror = () => finish('');
-        video.src = url;
+
+        pollId = setInterval(() => { tryCapture(); }, 180);
+        // Il frammento #t=0.1 forza iOS Safari a caricare subito il primo fotogramma visibile
+        video.src = url + '#t=0.1';
         try { video.load(); } catch (e) {}
       });
     }
