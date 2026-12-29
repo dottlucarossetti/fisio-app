@@ -2730,8 +2730,8 @@
       if (firstImg) return { kind: 'image', url: firstImg.url };
       const first = list[0];
       if (!first || !first.url) return null;
-      if (isPendingVideo(first.url)) return { kind: 'pending', url: first.url };
-      return { kind: 'video', url: first.url };
+      if (isPendingVideo(first.url)) return { kind: 'pending', url: first.url, thumb: first.thumb || '' };
+      return { kind: 'video', url: first.url, thumb: first.thumb || '' };
     }
 
     function buildThumbTileHtml(slotId, ex, indexNum, isAdmin, pendingThumbsArr) {
@@ -2757,6 +2757,9 @@
         return `<div class="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200/80 text-amber-700 flex flex-col items-center justify-center shrink-0"><span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse mb-0.5"></span><span class="text-[8px] font-extrabold">MAC</span></div>`;
       }
       if (info && info.kind === 'video') {
+        if (info.thumb) {
+          return `<div class="relative w-12 h-12 rounded-2xl overflow-hidden bg-slate-900 border border-[#0D9488]/60 shrink-0"><img src="${esc(info.thumb)}" alt="" decoding="async" class="w-full h-full object-cover" /><div class="absolute inset-0 bg-black/25 flex items-center justify-center"><span class="w-6 h-6 rounded-full bg-black/65 text-white flex items-center justify-center shadow-sm"><svg class="w-3 h-3 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span></div><span class="absolute bottom-0 inset-x-0 bg-[#0D9488]/90 text-white text-[7px] font-extrabold tracking-wider text-center leading-tight py-[1px]">VIDEO</span></div>`;
+        }
         return `<div class="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-200/70 text-[#0D9488] flex items-center justify-center shrink-0">${ICONS.video}</div>`;
       }
       return `<span class="w-12 h-12 rounded-2xl bg-[#F2F2F7] text-[#8E8E93] flex items-center justify-center shrink-0 text-sm font-extrabold tabular-nums">${indexNum}</span>`;
@@ -3403,6 +3406,50 @@
       if (!btn) return;
       btn.disabled = Boolean(disabled);
       if (label) btn.textContent = label;
+    }
+
+    function extractVideoFirstFrameThumb(file) {
+      return new Promise(resolve => {
+        let done = false;
+        const url = URL.createObjectURL(file);
+        const video = document.createElement('video');
+        video.muted = true;
+        video.playsInline = true;
+        video.preload = 'auto';
+        const finish = (dataUrl) => {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {}
+          try { URL.revokeObjectURL(url); } catch (e) {}
+          resolve(dataUrl || '');
+        };
+        const timer = setTimeout(() => finish(''), 2500);
+        const capture = () => {
+          try {
+            const vw = video.videoWidth || 0, vh = video.videoHeight || 0;
+            if (!vw || !vh) return finish('');
+            const maxDim = 140;
+            const scale = Math.min(1, maxDim / Math.max(vw, vh));
+            const cw = Math.max(1, Math.round(vw * scale));
+            const ch = Math.max(1, Math.round(vh * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = cw; canvas.height = ch;
+            canvas.getContext('2d').drawImage(video, 0, 0, cw, ch);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
+            finish(dataUrl && dataUrl.length < 22000 ? dataUrl : '');
+          } catch (e) { finish(''); }
+        };
+        video.onseeked = capture;
+        video.onloadeddata = () => {
+          try {
+            const targetT = (video.duration && isFinite(video.duration)) ? Math.min(0.15, video.duration / 4) : 0.1;
+            video.currentTime = targetT;
+          } catch (e) { capture(); }
+        };
+        video.onerror = () => finish('');
+        video.src = url;
+      });
     }
 
     function optimizeImageForUpload(file) {
@@ -4251,7 +4298,7 @@
                 <p class="text-[11px] text-[#8E8E93] leading-relaxed">Apri l'app sull'iPhone e tocca <strong>📷 → PC</strong> in alto: foto e video appariranno qui da soli in pochi secondi.</p>
               </div>` : inbox.map((it, idx) => {
                 const isSel = selInbox.has(it.id);
-                const fakeEx = { media: [{ url: it.url, type: it.video_type, label: it.label }], video_url: it.url, video_type: it.video_type };
+                const fakeEx = { media: [{ url: it.url, type: it.video_type, label: it.label, thumb: it.thumb || '' }], video_url: it.url, video_type: it.video_type };
                 const thumb = buildThumbTileHtml('inbTh_' + it.id, fakeEx, idx + 1, true, window._pendingAdminThumbs);
                 const pending = isPendingVideo(it.url);
                 const isImg = it.media_kind === 'image' || isImageType(it.video_type, it.url);
@@ -4395,7 +4442,7 @@
       if (!ctx) return showToast('Seleziona prima un paziente con percorso attivo.', true);
       const it = (STATE.inboxMedia || []).find(x => x.id === itemId);
       if (!it) return;
-      openQuickCaptureModal(ctx.fase.id, null, [{ url: it.url, type: it.video_type, label: it.label }]);
+      openQuickCaptureModal(ctx.fase.id, null, [{ url: it.url, type: it.video_type, label: it.label, thumb: it.thumb || '' }]);
     }
 
     function useSelectedInboxForNewExercise() {
@@ -4407,7 +4454,7 @@
       if (!picked.length) return;
       STATE.inboxSelectedIds = [];
       updateDesktopContextPanelInPlace();
-      openQuickCaptureModal(ctx.fase.id, null, picked.map(it => ({ url: it.url, type: it.video_type, label: it.label })));
+      openQuickCaptureModal(ctx.fase.id, null, picked.map(it => ({ url: it.url, type: it.video_type, label: it.label, thumb: it.thumb || '' })));
     }
 
     function openAttachInboxModal(itemId) {
@@ -4459,7 +4506,7 @@
         let curMedia = (e.media && e.media.length) ? e.media.map(m => ({ ...m })) : (e.video_url ? [{ url: e.video_url, type: e.video_type, label: '' }] : []);
         const hasLibraryDrawing = curMedia.some(m => m && isLibraryDrawingUrl(m.url));
         if (hasLibraryDrawing || !isImgNew || curMedia.some(m => !isImageType(m.type, m.url))) {
-          curMedia = [{ url: it.url, type: it.video_type, label: it.label || '' }];
+          curMedia = [{ url: it.url, type: it.video_type, label: it.label || '', thumb: it.thumb || '' }];
         } else {
           if (curMedia.length >= 3) curMedia = curMedia.slice(0, 2);
           curMedia.push({ url: it.url, type: it.video_type, label: it.label || '' });
@@ -4480,7 +4527,7 @@
       const isImgNew = it.media_kind === 'image' || isImageType(it.video_type, it.url);
       let curMedia = (lib.media && lib.media.length) ? lib.media.map(m => ({ ...m })) : (lib.video_url ? [{ url: lib.video_url, type: lib.video_type, label: '' }] : []);
       if (!isImgNew || curMedia.some(m => !isImageType(m.type, m.url))) {
-        curMedia = [{ url: it.url, type: it.video_type, label: it.label || '' }];
+        curMedia = [{ url: it.url, type: it.video_type, label: it.label || '', thumb: it.thumb || '' }];
       } else {
         if (curMedia.length >= 3) curMedia = curMedia.slice(0, 2);
         curMedia.push({ url: it.url, type: it.video_type, label: it.label || '' });
@@ -4707,17 +4754,19 @@
     }
 
     async function uploadInboxVideoFile(file, pixelateFace) {
-      if (file.size > 28 * 1024 * 1024) {
-        return showToast('Video oltre 28 MB: registra una clip di 10-15 secondi.', true);
+      const maxMb = pixelateFace ? 28 : 15;
+      if (file.size > maxMb * 1024 * 1024) {
+        return showToast(`Video oltre ${maxMb} MB: registra una clip più breve (5-10 secondi).`, true);
       }
       const uid = 'inbvid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
       const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
-      const willDirect = !pixelateFace && file.size <= 5.0 * 1024 * 1024;
+      const willDirect = !pixelateFace;
+      const thumbDataUrl = await extractVideoFirstFrameThumb(file);
       const liveEntry = {
         uid: uid,
-        localUrl: '',
+        localUrl: thumbDataUrl || '',
         title: `Video${pixelateFace ? ' + Pixela' : ''}`,
-        statusText: willDirect ? `Invio diretto al PC (${sizeMb} MB)...` : `Invio in coda Mac (${sizeMb} MB)...`
+        statusText: willDirect ? `Invio diretto su Drive (${sizeMb} MB)...` : `Invio in coda Mac (${sizeMb} MB)...`
       };
       STATE.inboxLiveUploads = [liveEntry, ...(STATE.inboxLiveUploads || [])];
       renderIphoneToPcLiveFeed();
@@ -4755,7 +4804,8 @@
             Boolean(pixelateFace),
             true,
             STATE.inboxQuickLabel || '',
-            ''
+            '',
+            thumbDataUrl
           );
       };
       reader.readAsDataURL(file);
@@ -4985,7 +5035,7 @@
                               ${ex.richiedi_videocheck ? 'VC ✓' : '+ VC'}
                             </button>
                             ${ex.bilaterale ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#007AFF]/10 text-[#007AFF]">Dx/Sx</span>` : ''}
-                            ${(ex.media && ex.media.length > 1) ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700">${ex.media.length} foto</span>` : ''}
+                            ${(() => { const thInfo = getExerciseThumbInfo(ex); if (thInfo && thInfo.kind === 'video') return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-50 text-[#0D9488]">▶ Video</span>`; if (ex.media && ex.media.length > 1) return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700">${ex.media.length} foto</span>`; if (thInfo && thInfo.kind === 'image' && !isLibraryDrawingUrl(thInfo.url)) return `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-50 text-sky-700">Foto</span>`; return ''; })()}
                             ${ex.videocheck_url && !ex.videocheck_visto ? `<button type="button" onclick="event.stopPropagation(); openReviewVideoCheckModal('${esc(ex.id)}')" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-600 text-white">Guarda VC</button>` : ''}
                           </div>
                         </div>
@@ -5793,7 +5843,7 @@
     function openQuickCaptureModal(faseId, replaceExId, prefillMediaArr) {
       STATE.isUploadingMedia = false;
       STATE.editorMedia = Array.isArray(prefillMediaArr)
-        ? prefillMediaArr.slice(0, 3).map(m => ({ url: String(m.url || ''), type: String(m.type || m.video_type || 'none'), label: String(m.label || '') }))
+        ? prefillMediaArr.slice(0, 3).map(m => ({ url: String(m.url || ''), type: String(m.type || m.video_type || 'none'), label: String(m.label || ''), thumb: String(m.thumb || '') }))
         : [];
       STATE.replaceTarget = (faseId && replaceExId) ? { faseId: faseId, exId: replaceExId } : null;
       const repOldEx = replaceExId ? STATE.schedules.find(e => e.id === replaceExId) : null;
@@ -5872,7 +5922,7 @@
       const saveLib = Boolean(document.getElementById('qcSaveLib')?.checked);
       const dist = document.getElementById('qcDist') ? document.getElementById('qcDist').value : 'Generale';
 
-      const mediaArr = (STATE.editorMedia || []).filter(m => m && m.url).map(m => ({ url: m.url, type: m.type, label: m.label || '' }));
+      const mediaArr = (STATE.editorMedia || []).filter(m => m && m.url).map(m => ({ url: m.url, type: m.type, label: m.label || '', thumb: m.thumb || '' }));
       const newEx = cleanExercisePayload({
         id: 'tmp_' + Math.random().toString(36).slice(2, 8),
         titolo: titolo,
