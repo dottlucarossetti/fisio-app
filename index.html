@@ -2717,6 +2717,7 @@
     }
 
     function isUploadingMediaUrl(url) { return String(url || '').startsWith('UPLOADING:'); }
+    function isLibraryDrawingUrl(url) { return String(url || '').includes('assets/esercizi/'); }
 
     function getExerciseThumbInfo(ex) {
       const list = (ex.media && ex.media.length)
@@ -2904,9 +2905,10 @@
         }
       }
 
+      const nonLibCount = (STATE.editorMedia || []).filter(m => m && !isLibraryDrawingUrl(m.url)).length;
       const suggestedLabel = isInboxMode
         ? (STATE.inboxQuickLabel || '')
-        : (STATE.editorMedia.length === 0 ? 'Partenza' : (STATE.editorMedia.length === 1 ? 'Arrivo' : 'Dettaglio'));
+        : (nonLibCount === 0 ? 'Partenza' : (nonLibCount === 1 ? 'Arrivo' : 'Dettaglio'));
       const rawUrl = URL.createObjectURL(file);
       const img = new Image();
       img.onload = async () => {
@@ -3181,6 +3183,9 @@
       MEDIA_BLOB_CACHE[placeholderUrl] = { blobUrl: localUrl, mediaKind: 'image' };
       const initialType = isVertical ? 'drive_img_v' : 'drive_img';
 
+      if (Array.isArray(STATE.editorMedia) && STATE.editorMedia.some(m => m && isLibraryDrawingUrl(m.url))) {
+        STATE.editorMedia = STATE.editorMedia.filter(m => m && !isLibraryDrawingUrl(m.url));
+      }
       STATE.editorMedia.push({ url: placeholderUrl, type: initialType, label: label || '' });
       const urlInp = document.getElementById('exVideoUrl');
       if (urlInp && STATE.editorMedia.length === 1) urlInp.value = placeholderUrl;
@@ -3230,7 +3235,8 @@
         STATE.editorMedia = [];
       }
       if (STATE.editorMedia.length >= 3) return showToast('Massimo 3 foto per esercizio.', true);
-      const suggestedLabel = STATE.editorMedia.length === 0 ? 'Partenza' : (STATE.editorMedia.length === 1 ? 'Arrivo' : 'Dettaglio');
+      const nonLibFast = (STATE.editorMedia || []).filter(m => m && !isLibraryDrawingUrl(m.url)).length;
+      const suggestedLabel = nonLibFast === 0 ? 'Partenza' : (nonLibFast === 1 ? 'Arrivo' : 'Dettaglio');
       const opt = await optimizeImageForUpload(file);
       const fname = (file.name || 'foto').replace(/\.[^.]+$/, '') + '.jpg';
       enqueueBackgroundPhotoUpload(opt.blob, fname, opt.isVertical, suggestedLabel);
@@ -4451,7 +4457,7 @@
         if (e.id !== exId) return e;
         const isImgNew = it.media_kind === 'image' || isImageType(it.video_type, it.url);
         let curMedia = (e.media && e.media.length) ? e.media.map(m => ({ ...m })) : (e.video_url ? [{ url: e.video_url, type: e.video_type, label: '' }] : []);
-        const hasLibraryDrawing = curMedia.some(m => m && String(m.url || '').includes('./assets/esercizi/'));
+        const hasLibraryDrawing = curMedia.some(m => m && isLibraryDrawingUrl(m.url));
         if (hasLibraryDrawing || !isImgNew || curMedia.some(m => !isImageType(m.type, m.url))) {
           curMedia = [{ url: it.url, type: it.video_type, label: it.label || '' }];
         } else {
