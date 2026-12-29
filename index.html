@@ -3419,19 +3419,18 @@
       return new Promise(resolve => {
         let done = false;
         let capturedDur = 0;
+        let bestThumb = '';
+        let seekAttempted = false;
         let pollId = null;
         const url = URL.createObjectURL(file);
         const video = document.createElement('video');
         video.muted = true;
         video.defaultMuted = true;
         video.playsInline = true;
-        video.autoplay = true;
         video.preload = 'auto';
         video.setAttribute('muted', '');
         video.setAttribute('playsinline', '');
         video.setAttribute('webkit-playsinline', '');
-        video.setAttribute('autoplay', '');
-        // Su iOS Safari il video DEVE essere dentro il viewport visibile (non left:-9999px) altrimenti WebKit non decodifica i frame
         video.style.cssText = 'position:fixed;left:0;bottom:0;width:4px;height:4px;opacity:0.01;pointer-events:none;z-index:9999;';
         try { document.body.appendChild(video); } catch (e) {}
 
@@ -3446,12 +3445,25 @@
           try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {}
           try { if (video.parentNode) video.parentNode.removeChild(video); } catch (e) {}
           try { URL.revokeObjectURL(url); } catch (e) {}
-          resolve({ thumb: thumbUrl || '', durationSec: capturedDur });
+          resolve({ thumb: thumbUrl || bestThumb || '', durationSec: capturedDur });
         };
 
-        const timer = setTimeout(() => finish(''), 7000);
+        const timer = setTimeout(() => finish(bestThumb), 6500);
 
-        const tryCapture = () => {
+        const isCanvasMostlyBlack = (ctx, w, h) => {
+          try {
+            const data = ctx.getImageData(0, 0, w, h).data;
+            let sum = 0, count = 0;
+            const step = Math.max(4, Math.floor(data.length / 400)) * 4;
+            for (let i = 0; i < data.length; i += step) {
+              sum += (data[i] + data[i + 1] + data[i + 2]) / 3;
+              count++;
+            }
+            return count > 0 && (sum / count) < 8;
+          } catch (e) { return false; }
+        };
+
+        const tryCapture = (allowBlack) => {
           if (done) return false;
           if (video.duration && isFinite(video.duration)) {
             capturedDur = Math.max(1, Math.round(video.duration));
@@ -3467,10 +3479,18 @@
             canvas.width = cw; canvas.height = ch;
             const ctx = canvas.getContext('2d');
             ctx.drawImage(video, 0, 0, cw, ch);
+            const mostlyBlack = isCanvasMostlyBlack(ctx, cw, ch);
             const dataUrl = canvas.toDataURL('image/jpeg', 0.62);
             if (dataUrl && dataUrl.length > 200 && dataUrl.length < 22000) {
-              finish(dataUrl);
-              return true;
+              if (!mostlyBlack) {
+                finish(dataUrl);
+                return true;
+              }
+              bestThumb = dataUrl;
+              if (allowBlack) {
+                finish(dataUrl);
+                return true;
+              }
             }
           } catch (e) {}
           return false;
@@ -3484,16 +3504,23 @@
             const p = video.play();
             if (p && p.catch) p.catch(() => {});
           } catch (e) {}
+          if (!seekAttempted) {
+            seekAttempted = true;
+            try {
+              const targetT = (video.duration && isFinite(video.duration)) ? Math.min(0.35, Math.max(0.1, video.duration / 4)) : 0.2;
+              video.currentTime = targetT;
+            } catch (e) {}
+          }
         };
-        video.oncanplay = () => { tryCapture(); };
-        video.onloadeddata = () => { tryCapture(); };
-        video.onseeked = () => { tryCapture(); };
-        video.ontimeupdate = () => { tryCapture(); };
-        video.onerror = () => finish('');
+        video.onseeked = () => { setTimeout(() => tryCapture(false), 60); };
+        video.ontimeupdate = () => { if (video.currentTime > 0.05) tryCapture(false); };
+        video.onerror = () => finish(bestThumb);
 
-        pollId = setInterval(() => { tryCapture(); }, 180);
-        // Il frammento #t=0.1 forza iOS Safari a caricare subito il primo fotogramma visibile
-        video.src = url + '#t=0.1';
+        pollId = setInterval(() => {
+          if (video.readyState >= 2 && video.currentTime > 0.05) tryCapture(false);
+        }, 200);
+        // IMPORTANTE: su iOS Safari non aggiungere #t=... ai blob URL altrimenti fallisce il caricamento!
+        video.src = url;
         try { video.load(); } catch (e) {}
       });
     }
@@ -7149,7 +7176,7 @@
         cue: String(ex.cue || ''),
         video_url: String(ex.video_url || ''),
         video_type: String(ex.video_type || 'none'),
-        media: Array.isArray(ex.media) ? ex.media.map(m => ({ url: String(m.url || ''), type: String(m.type || 'none'), label: String(m.label || '') })) : [],
+        media: Array.isArray(ex.media) ? ex.media.map(m => { const o = { url: String(m.url || ''), type: String(m.type || 'none'), label: String(m.label || '') }; if (m && m.thumb) o.thumb = String(m.thumb); return o; }) : [],
         completato: Boolean(ex.completato),
         completed_at: String(ex.completed_at || ''),
         richiedi_videocheck: Boolean(ex.richiedi_videocheck),
