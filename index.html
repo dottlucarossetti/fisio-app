@@ -3408,27 +3408,52 @@
       if (label) btn.textContent = label;
     }
 
-    function extractVideoFirstFrameThumb(file) {
+    function formatBytesShort(bytes) {
+      const b = Number(bytes) || 0;
+      if (b <= 0) return '';
+      if (b < 1024 * 1024) return `${Math.max(1, Math.round(b / 1024))} KB`;
+      return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+    }
+
+    function extractVideoMetaAndThumb(file) {
       return new Promise(resolve => {
         let done = false;
+        let capturedDur = 0;
         const url = URL.createObjectURL(file);
         const video = document.createElement('video');
         video.muted = true;
+        video.defaultMuted = true;
         video.playsInline = true;
         video.preload = 'auto';
-        const finish = (dataUrl) => {
+        video.setAttribute('muted', '');
+        video.setAttribute('playsinline', '');
+        video.setAttribute('webkit-playsinline', '');
+        video.style.cssText = 'position:fixed;left:-9999px;top:0;width:160px;height:160px;opacity:0.01;pointer-events:none;';
+        try { document.body.appendChild(video); } catch (e) {}
+
+        const finish = (thumbUrl) => {
           if (done) return;
           done = true;
           clearTimeout(timer);
+          if (!capturedDur && video.duration && isFinite(video.duration)) {
+            capturedDur = Math.max(1, Math.round(video.duration));
+          }
           try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) {}
+          try { if (video.parentNode) video.parentNode.removeChild(video); } catch (e) {}
           try { URL.revokeObjectURL(url); } catch (e) {}
-          resolve(dataUrl || '');
+          resolve({ thumb: thumbUrl || '', durationSec: capturedDur });
         };
-        const timer = setTimeout(() => finish(''), 2500);
-        const capture = () => {
+
+        const timer = setTimeout(() => finish(''), 6000);
+
+        const tryCapture = () => {
+          if (done) return false;
+          if (video.duration && isFinite(video.duration)) {
+            capturedDur = Math.max(1, Math.round(video.duration));
+          }
+          const vw = video.videoWidth || 0, vh = video.videoHeight || 0;
+          if (!vw || !vh || video.readyState < 2) return false;
           try {
-            const vw = video.videoWidth || 0, vh = video.videoHeight || 0;
-            if (!vw || !vh) return finish('');
             const maxDim = 140;
             const scale = Math.min(1, maxDim / Math.max(vw, vh));
             const cw = Math.max(1, Math.round(vw * scale));
@@ -3436,19 +3461,34 @@
             const canvas = document.createElement('canvas');
             canvas.width = cw; canvas.height = ch;
             canvas.getContext('2d').drawImage(video, 0, 0, cw, ch);
-            const dataUrl = canvas.toDataURL('image/jpeg', 0.6);
-            finish(dataUrl && dataUrl.length < 22000 ? dataUrl : '');
-          } catch (e) { finish(''); }
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.62);
+            if (dataUrl && dataUrl.length > 200 && dataUrl.length < 22000) {
+              finish(dataUrl);
+              return true;
+            }
+          } catch (e) {}
+          return false;
         };
-        video.onseeked = capture;
-        video.onloadeddata = () => {
+
+        video.onloadedmetadata = () => {
+          if (video.duration && isFinite(video.duration)) {
+            capturedDur = Math.max(1, Math.round(video.duration));
+          }
+          try {
+            const p = video.play();
+            if (p && p.catch) p.catch(() => {});
+          } catch (e) {}
           try {
             const targetT = (video.duration && isFinite(video.duration)) ? Math.min(0.15, video.duration / 4) : 0.1;
             video.currentTime = targetT;
-          } catch (e) { capture(); }
+          } catch (e) {}
         };
+        video.onloadeddata = () => { setTimeout(() => tryCapture(), 80); };
+        video.onseeked = () => { tryCapture(); };
+        video.ontimeupdate = () => { tryCapture(); };
         video.onerror = () => finish('');
         video.src = url;
+        try { video.load(); } catch (e) {}
       });
     }
 
@@ -4317,6 +4357,8 @@
                         </div>
                         <div class="flex items-center gap-1 flex-wrap mt-1">
                           ${pending ? `<span class="px-1.5 py-0.5 rounded-full bg-amber-50 text-amber-800 text-[9px] font-bold">In coda Mac</span>` : `<span class="px-1.5 py-0.5 rounded-full bg-emerald-50 text-[#248A3D] text-[9px] font-bold">Pronto ✓</span>`}
+                          ${(!isImg && it.duration_sec > 0) ? `<span class="px-1.5 py-0.5 rounded-full bg-slate-200/80 text-slate-700 text-[9px] font-bold tabular-nums">${esc(formatDuration(it.duration_sec))}</span>` : ''}
+                          ${it.size_bytes > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-slate-200/80 text-slate-600 text-[9px] font-semibold tabular-nums">${esc(formatBytesShort(it.size_bytes))}</span>` : ''}
                           ${it.pixelated ? `<span class="px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-800 text-[9px] font-bold">Pixelato</span>` : ''}
                         </div>
                         <div class="flex items-center gap-1.5 mt-2">
@@ -4680,12 +4722,12 @@
           const timeStr = it.created_at ? new Date(it.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }) : '';
           return `
             <div class="p-2.5 rounded-2xl bg-[#F9F9FB] border border-black/[0.06] flex items-center gap-2.5">
-              <div class="w-10 h-10 rounded-xl overflow-hidden bg-[#F2F2F7] flex items-center justify-center shrink-0 text-[#0D9488]">
-                ${(cached && cached !== 'FALLBACK' && cached.blobUrl && isImg) ? `<img src="${cached.blobUrl}" class="w-full h-full object-cover" />` : (isImg ? ICONS.camera : ICONS.video)}
+              <div class="relative w-10 h-10 rounded-xl overflow-hidden bg-[#F2F2F7] flex items-center justify-center shrink-0 text-[#0D9488]">
+                ${(cached && cached !== 'FALLBACK' && cached.blobUrl && isImg) ? `<img src="${cached.blobUrl}" class="w-full h-full object-cover" />` : ((!isImg && it.thumb) ? `<img src="${esc(it.thumb)}" class="w-full h-full object-cover" /><span class="absolute inset-0 bg-black/25 flex items-center justify-center text-white"><svg class="w-3.5 h-3.5 ml-0.5" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>` : (isImg ? ICONS.camera : ICONS.video))}
               </div>
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-bold text-[#1C1C1E] truncate">${isImg ? 'Foto' : 'Video'}${it.label ? ' · ' + esc(it.label) : ''}</div>
-                <div class="text-[10px] ${pending ? 'text-amber-700 font-bold' : 'text-[#248A3D] font-bold'}">${pending ? 'In coda Mac · ' : 'Pronto sul PC ✓ · '}${esc(timeStr)}</div>
+                <div class="text-[10px] ${pending ? 'text-amber-700 font-bold' : 'text-[#248A3D] font-bold'}">${pending ? 'In coda Mac' : 'Pronto ✓'}${(!isImg && it.duration_sec > 0) ? ' · ' + esc(formatDuration(it.duration_sec)) : ''}${it.size_bytes > 0 ? ' · ' + esc(formatBytesShort(it.size_bytes)) : ''} · ${esc(timeStr)}</div>
               </div>
               <button type="button" onclick="deleteInboxItem('${esc(it.id)}')" class="p-1.5 rounded-lg bg-red-50 text-red-600 shrink-0">${ICONS.trash}</button>
             </div>`;
@@ -4761,7 +4803,9 @@
       const uid = 'inbvid_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
       const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
       const willDirect = !pixelateFace;
-      const thumbDataUrl = await extractVideoFirstFrameThumb(file);
+      const vidMeta = await extractVideoMetaAndThumb(file);
+      const thumbDataUrl = vidMeta.thumb || '';
+      const durationSec = vidMeta.durationSec || 0;
       const liveEntry = {
         uid: uid,
         localUrl: thumbDataUrl || '',
@@ -4805,7 +4849,8 @@
             true,
             STATE.inboxQuickLabel || '',
             '',
-            thumbDataUrl
+            thumbDataUrl,
+            durationSec
           );
       };
       reader.readAsDataURL(file);
