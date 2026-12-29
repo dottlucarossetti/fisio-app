@@ -4444,25 +4444,30 @@
         </div>`);
     }
 
-    function attachInboxToPatientExercise(inboxId, faseId, exId) {
-      const it = (STATE.inboxMedia || []).find(x => x.id === inboxId);
-      if (!it) return;
-      const list = getFaseExercises(faseId).map(e => {
-        if (e.id !== exId) return e;
-        const isImgNew = it.media_kind === 'image' || isImageType(it.video_type, it.url);
-        let curMedia = (e.media && e.media.length) ? e.media.map(m => ({ ...m })) : (e.video_url ? [{ url: e.video_url, type: e.video_type, label: '' }] : []);
-        if (!isImgNew || curMedia.some(m => !isImageType(m.type, m.url))) {
-          curMedia = [{ url: it.url, type: it.video_type, label: it.label || '' }];
-        } else {
-          if (curMedia.length >= 3) curMedia = curMedia.slice(0, 2);
-          curMedia.push({ url: it.url, type: it.video_type, label: it.label || '' });
-        }
-        return { ...e, media: curMedia, video_url: curMedia[0].url, video_type: curMedia[0].type };
-      });
-      if (STATE.shiftExStatus[exId] !== 'new') STATE.shiftExStatus[exId] = 'updated';
-      closeModal();
-      stageOrSaveFaseExercises(faseId, list, 'Scatto agganciato all\'esercizio ✓');
+    function attachInboxToPatientExercise(inboxId, faseId, exId, replaceAll) {
+  const it = (STATE.inboxMedia || []).find(x => x.id === inboxId);
+  if (!it) return;
+  const list = getFaseExercises(faseId).map(e => {
+    if (e.id !== exId) return e;
+    const isImgNew = it.media_kind === 'image' || isImageType(it.video_type, it.url);
+    let curMedia = (e.media && e.media.length)
+      ? e.media.map(m => ({ ...m }))
+      : (e.video_url ? [{ url: e.video_url, type: e.video_type, label: '' }] : []);
+
+    const hasLibraryDrawing = curMedia.some(m => m && String(m.url || '').includes('./assets/esercizi/'));
+    if (replaceAll || hasLibraryDrawing || !isImgNew || curMedia.some(m => !isImageType(m.type, m.url))) {
+      curMedia = [{ url: it.url, type: it.video_type, label: it.label || '' }];
+    } else {
+      if (curMedia.length >= 3) curMedia = curMedia.slice(0, 2);
+      curMedia.push({ url: it.url, type: it.video_type, label: it.label || '' });
     }
+    return { ...e, media: curMedia, video_url: curMedia[0].url, video_type: curMedia[0].type };
+  });
+  if (STATE.shiftExStatus[exId] !== 'new') STATE.shiftExStatus[exId] = 'updated';
+  closeModal();
+  stageOrSaveFaseExercises(faseId, list, 'Foto sostituita nell\'esercizio ✓');
+}
+
 
     function attachInboxToLibraryExercise(inboxId, libId) {
       const it = (STATE.inboxMedia || []).find(x => x.id === inboxId);
