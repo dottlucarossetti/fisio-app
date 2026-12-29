@@ -4444,30 +4444,26 @@
         </div>`);
     }
 
-    function attachInboxToPatientExercise(inboxId, faseId, exId, replaceAll) {
-  const it = (STATE.inboxMedia || []).find(x => x.id === inboxId);
-  if (!it) return;
-  const list = getFaseExercises(faseId).map(e => {
-    if (e.id !== exId) return e;
-    const isImgNew = it.media_kind === 'image' || isImageType(it.video_type, it.url);
-    let curMedia = (e.media && e.media.length)
-      ? e.media.map(m => ({ ...m }))
-      : (e.video_url ? [{ url: e.video_url, type: e.video_type, label: '' }] : []);
-
-    const hasLibraryDrawing = curMedia.some(m => m && String(m.url || '').includes('./assets/esercizi/'));
-    if (replaceAll || hasLibraryDrawing || !isImgNew || curMedia.some(m => !isImageType(m.type, m.url))) {
-      curMedia = [{ url: it.url, type: it.video_type, label: it.label || '' }];
-    } else {
-      if (curMedia.length >= 3) curMedia = curMedia.slice(0, 2);
-      curMedia.push({ url: it.url, type: it.video_type, label: it.label || '' });
+    function attachInboxToPatientExercise(inboxId, faseId, exId) {
+      const it = (STATE.inboxMedia || []).find(x => x.id === inboxId);
+      if (!it) return;
+      const list = getFaseExercises(faseId).map(e => {
+        if (e.id !== exId) return e;
+        const isImgNew = it.media_kind === 'image' || isImageType(it.video_type, it.url);
+        let curMedia = (e.media && e.media.length) ? e.media.map(m => ({ ...m })) : (e.video_url ? [{ url: e.video_url, type: e.video_type, label: '' }] : []);
+        const hasLibraryDrawing = curMedia.some(m => m && String(m.url || '').includes('./assets/esercizi/'));
+        if (hasLibraryDrawing || !isImgNew || curMedia.some(m => !isImageType(m.type, m.url))) {
+          curMedia = [{ url: it.url, type: it.video_type, label: it.label || '' }];
+        } else {
+          if (curMedia.length >= 3) curMedia = curMedia.slice(0, 2);
+          curMedia.push({ url: it.url, type: it.video_type, label: it.label || '' });
+        }
+        return { ...e, media: curMedia, video_url: curMedia[0].url, video_type: curMedia[0].type };
+      });
+      if (STATE.shiftExStatus[exId] !== 'new') STATE.shiftExStatus[exId] = 'updated';
+      closeModal();
+      stageOrSaveFaseExercises(faseId, list, 'Scatto agganciato all\'esercizio ✓');
     }
-    return { ...e, media: curMedia, video_url: curMedia[0].url, video_type: curMedia[0].type };
-  });
-  if (STATE.shiftExStatus[exId] !== 'new') STATE.shiftExStatus[exId] = 'updated';
-  closeModal();
-  stageOrSaveFaseExercises(faseId, list, 'Foto sostituita nell\'esercizio ✓');
-}
-
 
     function attachInboxToLibraryExercise(inboxId, libId) {
       const it = (STATE.inboxMedia || []).find(x => x.id === inboxId);
@@ -5555,11 +5551,13 @@
       openSheet(`Ritocco rapido`, `
         <div class="space-y-3.5">
           <div class="flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <div class="text-[15px] font-extrabold text-[#1C1C1E] truncate">${esc(ex.titolo)}</div>
-              <div class="text-[11px] text-[#8E8E93]">Modifica dosaggio o correzione al volo</div>
-            </div>
+            <div class="text-[11px] text-[#8E8E93]">Modifica titolo, dosaggio o correzione al volo</div>
             <button type="button" onclick="closeModal(); openExerciseModal('${esc(faseId)}','${esc(exId)}');" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-[#F2F2F7] text-[#007AFF] text-[11px] font-bold">Foto / Tutto</button>
+          </div>
+
+          <div>
+            <label class="block text-xs font-bold text-[#3C3C43] mb-1">Titolo esercizio</label>
+            <input id="qtTitolo" value="${esc(ex.titolo || '')}" placeholder="Nome esercizio..." class="w-full px-3.5 py-2.5 bg-[#F2F2F7] rounded-xl text-sm font-bold text-[#1C1C1E] focus:bg-white focus:ring-2 focus:ring-[#0D9488]" />
           </div>
 
           <div>
@@ -5614,6 +5612,8 @@
     }
 
     function submitQuickTune(faseId, exId) {
+      const titolo = (document.getElementById('qtTitolo')?.value || '').trim();
+      if (!titolo) return showToast('Inserisci il titolo dell\'esercizio', true);
       const mode = document.getElementById('qtModeVal')?.value || 'tolleranza';
       const crit = (document.getElementById('qtCriterio')?.value || '').trim();
       const cue = (document.getElementById('qtCue')?.value || '').trim();
@@ -5627,6 +5627,7 @@
         if (e.id !== exId) return e;
         return {
           ...e,
+          titolo: titolo,
           modalita: mode,
           criterio_stop: crit,
           cue: cue,
