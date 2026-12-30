@@ -3416,6 +3416,7 @@
     }
 
     function extractVideoMetaAndThumb(file) {
+      if (isIOSDevice()) return Promise.resolve({ thumb: '', durationSec: 0 });
       return new Promise(resolve => {
         let done = false;
         let capturedDur = 0;
@@ -3448,7 +3449,7 @@
           resolve({ thumb: thumbUrl || bestThumb || '', durationSec: capturedDur });
         };
 
-        const timer = setTimeout(() => finish(bestThumb), 6500);
+        const timer = setTimeout(() => finish(bestThumb), 2500);
 
         const isCanvasMostlyBlack = (ctx, w, h) => {
           try {
@@ -4185,8 +4186,8 @@
           _desktopInboxFetching = false;
           if (!silent) setSyncing(-1);
           const nextItems = (res && Array.isArray(res.items)) ? res.items : [];
-          const prevSig = JSON.stringify((STATE.inboxMedia || []).map(x => [x.id, x.url, x.video_type]));
-          const nextSig = JSON.stringify(nextItems.map(x => [x.id, x.url, x.video_type]));
+          const prevSig = JSON.stringify((STATE.inboxMedia || []).map(x => [x.id, x.url, x.video_type, Boolean(x.thumb), x.duration_sec || 0, x.size_bytes || 0]));
+          const nextSig = JSON.stringify(nextItems.map(x => [x.id, x.url, x.video_type, Boolean(x.thumb), x.duration_sec || 0, x.size_bytes || 0]));
           const prevCount = (STATE.inboxMedia || []).length;
           STATE.inboxMedia = nextItems;
           if (prevSig !== nextSig) {
